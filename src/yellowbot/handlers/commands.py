@@ -10,13 +10,17 @@ from ..context import RULES_TEXT, BotContext, rules_keyboard
 from ..flags import ASPECT_RATIOS_1024
 
 HELP_TEXT = (
-    "Send a text prompt to generate an image, or send a photo with a caption for image-to-image.\n\n"
+    "Use /create <description> to generate an image, or send a photo with a caption for image-to-image.\n"
+    "Plain text messages without /create are ignored.\n\n"
+    "Example:\n"
+    "  /create a red fox in a snowy forest --ar 16:9\n\n"
     "Inline flags (override your /settings defaults):\n"
     "  --ar 1:1 | 4:3 | 3:4 | 16:9 | 9:16 | 3:2 | 2:3 | 21:9\n"
     "  --steps 1-60   --cfg 1-20   --seed <num>   --n 1-4\n"
     "  --no \"negative prompt\"   --strength 0.05-1.0\n"
     "  --model <name>   --lora <name>:<weight>\n\n"
     "Commands:\n"
+    "  /create <description> — generate an image\n"
     "  /settings — view or change your defaults\n"
     "  /model — pick a checkpoint from Drive\n"
     "  /lora — pick or clear a LoRA from Drive\n"

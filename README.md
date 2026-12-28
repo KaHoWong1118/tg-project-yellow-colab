@@ -39,7 +39,7 @@ flowchart LR
 ## Inline Flags
 
 ```text
-a misty mountain lake at sunrise --ar 16:9 --steps 30 --cfg 7 --seed 42 --n 2 --no "blurry, text" --strength 0.6 --model sdxl --lora detail:0.7
+/create a misty mountain lake at sunrise --ar 16:9 --steps 30 --cfg 7 --seed 42 --n 2 --no "blurry, text" --strength 0.6 --model sdxl --lora detail:0.7
 ```
 
 | Flag | Values | Default |
@@ -58,14 +58,17 @@ a misty mountain lake at sunrise --ar 16:9 --steps 30 --cfg 7 --seed 42 --n 2 --
 
 | User | Admin only |
 |---|---|
-| `/start` — rules & one-time acceptance | `/allow <id> [note]` — add a user |
-| `/help` — usage guide | `/revoke <id>` — remove a user |
-| `/id` — show your Telegram user ID | `/users` — list allowlist & rule status |
-| `/settings` — default options menu | `/mode adult\|sfw` — switch global mode |
-| `/model` — choose default checkpoint | `/stop` — shut down cleanly |
+| `/create <description>` — generate an image | `/allow <id> [note]` — add a user |
+| `/start` — rules & one-time acceptance | `/revoke <id>` — remove a user |
+| `/help` — usage guide | `/users` — list allowlist & rule status |
+| `/id` — show your Telegram user ID | `/mode adult\|sfw` — switch global mode |
+| `/settings` — default options menu | `/stop` — shut down cleanly |
+| `/model` — choose default checkpoint | |
 | `/lora` — choose or clear default LoRA | |
 | `/status` — ComfyUI health, mode, queue | |
 | `/cancel` — cancel your pending jobs | |
+
+*(Plain text messages without `/create` are ignored so normal chat messages won't trigger generations.)*
 
 ## Quick Start (Google Colab)
 
@@ -80,7 +83,7 @@ a misty mountain lake at sunrise --ar 16:9 --steps 30 --cfg 7 --seed 42 --n 2 --
 ### 10-Minute Smoke Test Checklist
 1. Confirm you receive `🟢 Bot is online.` in Telegram.
 2. Send `/start` and tap **✅ I agree to the rules**.
-3. Send `a red fox in a snowy forest, soft morning light --ar 16:9`.
+3. Send `/create a red fox in a snowy forest, soft morning light --ar 16:9`.
 4. Tap **🔁 Regenerate**, **🎲 Variation**, and **⬆️ Upscale** (check the upscaled file arrives as an uncompressed PNG).
 5. Send `/status`, `/settings`, and `/model` to verify menus.
 6. When done, click **Runtime → Disconnect and delete runtime**.

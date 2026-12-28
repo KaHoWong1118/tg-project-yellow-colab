@@ -243,3 +243,42 @@ async def test_send_results_batch_falls_back_to_documents(tmp_path):
     )
     await send_results(fake_bot, ctx, job, [_png_bytes(), _png_bytes()], elapsed=1.0)
     assert fake_bot.send_media_group.await_count == 2
+
+
+async def test_create_command_required_and_strips_prefix(tmp_path):
+    from telegram.ext import CommandHandler, MessageHandler
+    from yellowbot.main import build_application
+
+    cfg = Config(
+        token="123:abc",
+        admin_ids=frozenset({1}),
+        data_dir=tmp_path / "app_data",
+        log_dir=tmp_path / "app_logs",
+        output_dir=tmp_path / "app_out",
+    )
+    app = build_application(cfg)
+    handlers = app.handlers[0]
+    assert any(
+        isinstance(h, CommandHandler) and "create" in h.commands for h in handlers
+    ), "CommandHandler('create') must be registered"
+    for h in handlers:
+        if isinstance(h, MessageHandler):
+            # Only photo uploads should be handled via MessageHandler — never plain text.
+            assert "PHOTO" in repr(h.filters), f"Unexpected MessageHandler filter: {h.filters!r}"
+
+    ctx = _make_ctx(tmp_path)
+    ctx.store.accept_rules(1)
+
+    # Bare /create prints usage and queues nothing.
+    u_empty = _msg(1, text="/create")
+    await prompts.handle_text_prompt(u_empty, _tg(ctx))
+    assert "Usage: /create" in u_empty.message.reply_text.call_args.args[0]
+    assert ctx.queue.pending_count == 0
+
+    # /create with prompt strips the command prefix and keeps quoted flags intact.
+    u_ok = _msg(1, text='/create a calm lake --no "blurry, text" --ar 16:9')
+    await prompts.handle_text_prompt(u_ok, _tg(ctx))
+    job = await ctx.queue.next_job()
+    assert job.prompt == "a calm lake"
+    assert "blurry" in job.negative and "text" in job.negative
+    ctx.queue.mark_done()

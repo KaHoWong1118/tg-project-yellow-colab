@@ -372,9 +372,9 @@ def build_application(
     app.add_handler(CommandHandler("mode", cmd_mode))
     app.add_handler(CommandHandler("stop", cmd_stop))
 
+    app.add_handler(CommandHandler("create", handle_text_prompt))
     app.add_handler(CallbackQueryHandler(handle_callback))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo_prompt))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_prompt))
     return app
 
 

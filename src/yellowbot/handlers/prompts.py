@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 
 from telegram import Update
 from telegram.ext import ContextTypes
@@ -90,6 +91,12 @@ async def handle_text_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE)
     uid = update.effective_user.id
     msg = update.message
     raw_text = (msg.text or "").strip()
+    raw_text = re.sub(r"^/create(?:@\w+)?(?:\s+|$)", "", raw_text, count=1, flags=re.IGNORECASE).strip()
+    if not raw_text:
+        await msg.reply_text(
+            "Usage: /create <description>\nExample: /create a red fox in a snowy forest --ar 16:9"
+        )
+        return
 
     try:
         parsed = parse_prompt_flags(
