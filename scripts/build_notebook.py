@@ -251,7 +251,9 @@ from google.colab import userdata
 
 bot_handle = globals().get("BOT_USERNAME", "your bot")
 env = os.environ.copy()
-env["TELEGRAM_BOT_TOKEN"] = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
+raw_token = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
+token_lines = [ln.strip() for ln in raw_token.replace("\\r", "\\n").splitlines() if ln.strip()]
+env["TELEGRAM_BOT_TOKEN"] = token_lines[0] if token_lines else ""
 env["ADMIN_USER_IDS"] = (userdata.get("ADMIN_USER_IDS") or "").strip()
 env["COMFY_URL"] = "http://127.0.0.1:8188"
 env["DATA_DIR"] = f"{BASE_DIR}/data"
