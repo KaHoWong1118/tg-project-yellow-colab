@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
-NB_PATH = Path(__file__).resolve().parent.parent.parent / "notebooks" / "colab_launcher.ipynb"
+ROOT = Path(__file__).resolve().parent.parent.parent
+NB_PATH = ROOT / "notebooks" / "colab_launcher.ipynb"
+BUILDER_PATH = ROOT / "scripts" / "build_notebook.py"
 
 
 def test_notebook_structure_and_syntax():
@@ -18,7 +22,6 @@ def test_notebook_structure_and_syntax():
     for idx, cell in enumerate(code_cells, start=1):
         src = "".join(cell["source"])
         assert src.strip(), f"Code cell {idx} is empty"
-        # No raw IPython shell magics that silently ignore errors.
         for line in src.splitlines():
             assert not line.lstrip().startswith("!"), f"Cell {idx} uses raw '!' magic: {line}"
         compile(src, f"<colab_cell_{idx}>", "exec")
@@ -29,3 +32,25 @@ def test_notebook_drive_enabled_with_safe_fallback():
     cell2 = "".join(nb["cells"][2]["source"])
     assert "USE_DRIVE = True" in cell2
     assert "falling back to temporary Colab storage" in cell2
+
+
+def test_notebook_cells_self_contained_and_clean_stop():
+    nb = json.loads(NB_PATH.read_text(encoding="utf-8"))
+    cell3 = "".join(nb["cells"][3]["source"])
+    cell4 = "".join(nb["cells"][4]["source"])
+    cell5 = "".join(nb["cells"][5]["source"])
+    cell6 = "".join(nb["cells"][6]["source"])
+
+    assert "import os" in cell3
+    assert "import os" in cell4
+    assert "comfy.terminate()" in cell5
+    assert "interrupted = True" in cell6
+    assert "if not interrupted and rc != 0:" in cell6
+    assert "@yellow_collab_bot" not in cell6
+
+
+def test_notebook_matches_builder_script():
+    before = NB_PATH.read_text(encoding="utf-8")
+    subprocess.run([sys.executable, str(BUILDER_PATH)], check=True)
+    after = NB_PATH.read_text(encoding="utf-8")
+    assert after == before

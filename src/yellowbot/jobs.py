@@ -88,7 +88,7 @@ class JobQueue:
         self.max_size = max_size
         self.max_pending_per_user = max_pending_per_user
         self.cooldown_seconds = cooldown_seconds
-        self._queue: asyncio.Queue[Job] = asyncio.Queue(maxsize=max_size)
+        self._queue: asyncio.Queue[Job] = asyncio.Queue()
         self._pending: list[Job] = []
         self._active: Job | None = None
         self._last_submit: dict[int, float] = {}
@@ -96,9 +96,9 @@ class JobQueue:
     def submit(self, job: Job, *, bypass_cooldown: bool = False) -> int:
         now = time.monotonic()
         if not bypass_cooldown and self.cooldown_seconds > 0:
-            elapsed = now - self._last_submit.get(job.user_id, 0.0)
-            if elapsed < self.cooldown_seconds:
-                raise CooldownError(self.cooldown_seconds - elapsed)
+            last = self._last_submit.get(job.user_id)
+            if last is not None and now - last < self.cooldown_seconds:
+                raise CooldownError(self.cooldown_seconds - (now - last))
 
         user_pending = sum(
             1 for j in self._pending if j.user_id == job.user_id and not j.cancelled
@@ -109,13 +109,13 @@ class JobQueue:
                 "Wait for one to finish or use /cancel."
             )
 
-        if self._queue.full():
+        if self.pending_count >= self.max_size:
             raise QueueFullError("The queue is full. Please try again in a moment.")
 
         self._pending.append(job)
         self._queue.put_nowait(job)
         self._last_submit[job.user_id] = now
-        return sum(1 for j in self._pending if not j.cancelled)
+        return self.pending_count
 
     async def next_job(self) -> Job:
         while True:

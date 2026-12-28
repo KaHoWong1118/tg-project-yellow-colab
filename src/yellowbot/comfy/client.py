@@ -132,13 +132,16 @@ class ComfyClient:
         payload = {"prompt": workflow, "client_id": uuid.uuid4().hex}
         try:
             r = await client.post(f"{self.base_url}/prompt", json=payload)
-        except (httpx.ConnectError, httpx.ReadTimeout) as exc:
+        except httpx.HTTPError as exc:
             raise ComfyUnreachableError("ComfyUI is not responding.") from exc
 
         if r.status_code != 200:
             raise _classify_error_text(r.text)
 
-        prompt_id = r.json().get("prompt_id")
+        try:
+            prompt_id = r.json().get("prompt_id")
+        except ValueError as exc:
+            raise ComfyError("ComfyUI returned invalid JSON for /prompt.") from exc
         if not prompt_id:
             raise ComfyError("ComfyUI did not return a prompt_id.")
 
@@ -149,14 +152,15 @@ class ComfyClient:
             try:
                 h = await client.get(f"{self.base_url}/history/{prompt_id}")
                 h.raise_for_status()
+                hist = h.json()
                 consecutive_errors = 0
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, ValueError) as exc:
                 consecutive_errors += 1
                 if consecutive_errors >= 5:
                     raise ComfyUnreachableError("Lost connection to ComfyUI while generating.") from exc
                 continue
 
-            entry = h.json().get(prompt_id)
+            entry = hist.get(prompt_id) if isinstance(hist, dict) else None
             if not entry:
                 continue
 
@@ -175,17 +179,22 @@ class ComfyClient:
             if images_meta:
                 results: list[bytes] = []
                 for img in images_meta:
-                    v = await client.get(
-                        f"{self.base_url}/view",
-                        params={
-                            "filename": img["filename"],
-                            "subfolder": img.get("subfolder", ""),
-                            "type": img.get("type", "output"),
-                        },
-                    )
-                    v.raise_for_status()
+                    try:
+                        v = await client.get(
+                            f"{self.base_url}/view",
+                            params={
+                                "filename": img["filename"],
+                                "subfolder": img.get("subfolder", ""),
+                                "type": img.get("type", "output"),
+                            },
+                        )
+                        v.raise_for_status()
+                    except httpx.HTTPError as exc:
+                        raise ComfyUnreachableError("Failed to download generated image from ComfyUI.") from exc
                     results.append(v.content)
                 return results
+            if status.get("completed"):
+                return []
 
         raise ComfyTimeoutError(
             f"Generation timed out after {int(job_timeout)}s. Try fewer steps or a smaller size."

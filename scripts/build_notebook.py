@@ -41,7 +41,7 @@ When you finish: *Runtime → Disconnect and delete runtime* so you stop using c
 """),
     code("""
 # 1. Verify GPU and Colab Secrets
-import subprocess
+import json, subprocess, urllib.error, urllib.request
 from google.colab import userdata
 
 gpu = subprocess.run(
@@ -52,26 +52,39 @@ if gpu.returncode != 0 or not gpu.stdout.strip():
     raise RuntimeError("No GPU found. Go to Runtime → Change runtime type → T4 GPU, then click Run all again.")
 print("GPU:", gpu.stdout.strip())
 
-token = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
+def _get_secret(name):
+    try:
+        return (userdata.get(name) or "").strip()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Could not read Colab Secret {name!r} ({type(exc).__name__}). "
+            "Add it under the 🔑 Secrets panel and turn Notebook access ON."
+        ) from None
+
+token = _get_secret("TELEGRAM_BOT_TOKEN")
 if not token or ":" not in token:
     raise RuntimeError("TELEGRAM_BOT_TOKEN is missing or invalid. Check it under the 🔑 Secrets icon.")
 
-import json, urllib.error, urllib.request
+BOT_USERNAME = "your bot"
 try:
     with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getMe", timeout=10) as resp:
         info = json.loads(resp.read().decode("utf-8"))
         if not info.get("ok"):
             raise RuntimeError("Telegram rejected TELEGRAM_BOT_TOKEN. Re-copy the full token from @BotFather.")
-        print("Telegram bot OK: @" + str(info["result"].get("username", "unknown")))
+        BOT_USERNAME = "@" + str(info["result"].get("username", "unknown"))
+        print("Telegram bot OK:", BOT_USERNAME)
 except urllib.error.HTTPError as exc:
     raise RuntimeError(
         f"Telegram rejected TELEGRAM_BOT_TOKEN (HTTP {exc.code}). "
         "Open @BotFather → /token → pick your bot → paste the FULL token into 🔑 Secrets."
     ) from None
+except (urllib.error.URLError, TimeoutError) as exc:
+    print(f"WARNING: Could not reach api.telegram.org ({exc}); continuing anyway.")
 
-admins = (userdata.get("ADMIN_USER_IDS") or "").strip()
-if not admins or not all(p.strip().isdigit() for p in admins.replace(";", ",").split(",") if p.strip()):
-    raise RuntimeError("ADMIN_USER_IDS must be your numeric Telegram user ID (e.g. 7090694...).")
+admins = _get_secret("ADMIN_USER_IDS")
+admin_parts = [p.strip() for p in admins.replace(";", ",").split(",") if p.strip()]
+if not admin_parts or not all(p.isdigit() and int(p) > 0 for p in admin_parts):
+    raise RuntimeError("ADMIN_USER_IDS must be one or more positive numeric Telegram user IDs.")
 
 print("Secrets OK.")
 """),
@@ -98,18 +111,22 @@ DEFAULT_MODE = "adult"  # "adult" or "sfw" (minors + face check always stay on)
 
 import os, shutil
 
+SUBDIRS = ("models/checkpoints", "models/loras", "models/upscale_models", "data", "logs", "outputs")
+
 BASE_DIR = LOCAL_BASE
 if USE_DRIVE:
     try:
         from google.colab import drive
         drive.mount("/content/drive")
+        for sub in SUBDIRS:
+            os.makedirs(f"{DRIVE_BASE}/{sub}", exist_ok=True)
         BASE_DIR = DRIVE_BASE
         print("Google Drive mounted.")
     except Exception as exc:
-        print(f"Google Drive mount failed ({exc}); falling back to temporary Colab storage.")
+        print(f"Google Drive unavailable ({exc}); falling back to temporary Colab storage.")
         BASE_DIR = LOCAL_BASE
 
-for sub in ("models/checkpoints", "models/loras", "models/upscale_models", "data", "logs", "outputs"):
+for sub in SUBDIRS:
     os.makedirs(f"{BASE_DIR}/{sub}", exist_ok=True)
 
 free_gb = shutil.disk_usage(BASE_DIR).free / (1024 ** 3)
@@ -119,19 +136,23 @@ if free_gb < 10:
 """),
     code("""
 # 3. Clone ComfyUI (pinned tag) + this repo, and install dependencies
-import shutil, subprocess, sys
+import os, shutil, subprocess, sys
 
 def run_cmd(cmd):
     print(">>", " ".join(cmd))
     subprocess.run(cmd, check=True)
 
-for path in ("/content/ComfyUI", "/content/bot_repo"):
-    if os.path.exists(path):
-        shutil.rmtree(path)
+if not os.path.isdir("/content/ComfyUI/.git"):
+    if os.path.exists("/content/ComfyUI"):
+        shutil.rmtree("/content/ComfyUI")
+    run_cmd(["git", "clone", "--depth", "1", "--branch", COMFY_TAG, "https://github.com/comfyanonymous/ComfyUI.git", "/content/ComfyUI"])
+    run_cmd([sys.executable, "-m", "pip", "install", "-q", "-r", "/content/ComfyUI/requirements.txt"])
+else:
+    print("ComfyUI already installed at /content/ComfyUI.")
 
-run_cmd(["git", "clone", "--depth", "1", "--branch", COMFY_TAG, "https://github.com/comfyanonymous/ComfyUI.git", "/content/ComfyUI"])
+if os.path.exists("/content/bot_repo"):
+    shutil.rmtree("/content/bot_repo")
 run_cmd(["git", "clone", "--depth", "1", REPO_URL, "/content/bot_repo"])
-run_cmd([sys.executable, "-m", "pip", "install", "-q", "-r", "/content/ComfyUI/requirements.txt"])
 run_cmd([sys.executable, "-m", "pip", "install", "-q", "/content/bot_repo"])
 
 # Verify imports right away so any packaging issue fails fast.
@@ -140,7 +161,7 @@ print("Install complete.")
 """),
     code("""
 # 4. Download default models (skipped if already present) and link into ComfyUI
-import shutil, subprocess
+import os, shutil, subprocess
 
 def ensure_file(path, url, min_bytes):
     if os.path.exists(path) and os.path.getsize(path) >= min_bytes:
@@ -150,15 +171,24 @@ def ensure_file(path, url, min_bytes):
     if os.path.exists(part):
         os.remove(part)
     print(f"Downloading {os.path.basename(path)} ...")
-    subprocess.run(["curl", "-fSL", "--retry", "3", "-o", part, url], check=True)
-    if not os.path.exists(part) or os.path.getsize(part) < min_bytes:
-        raise RuntimeError(f"Download incomplete for {url}")
-    os.replace(part, path)
+    try:
+        subprocess.run(
+            ["curl", "-fSL", "--connect-timeout", "30", "--retry", "3", "-o", part, url],
+            check=True,
+        )
+        if not os.path.exists(part) or os.path.getsize(part) < min_bytes:
+            raise RuntimeError(f"Download incomplete for {url}")
+        os.replace(part, path)
+    except Exception:
+        if os.path.exists(part):
+            os.remove(part)
+        raise
     print(f"Saved: {path} ({os.path.getsize(path) / 1e6:.0f} MB)")
 
 ensure_file(f"{BASE_DIR}/models/checkpoints/{CKPT_NAME}", CKPT_URL, CKPT_MIN_BYTES)
 ensure_file(f"{BASE_DIR}/models/upscale_models/{UPSCALE_NAME}", UPSCALE_URL, UPSCALE_MIN_BYTES)
 
+os.makedirs("/content/ComfyUI/models", exist_ok=True)
 for folder in ("checkpoints", "loras", "upscale_models"):
     target = f"/content/ComfyUI/models/{folder}"
     if os.path.islink(target):
@@ -178,21 +208,21 @@ import subprocess, sys, time, urllib.request
 
 def comfy_healthy():
     try:
-        urllib.request.urlopen("http://127.0.0.1:8188/system_stats", timeout=2)
-        return True
+        with urllib.request.urlopen("http://127.0.0.1:8188/system_stats", timeout=2) as resp:
+            return resp.status == 200
     except Exception:
         return False
 
 if comfy_healthy():
     print("ComfyUI is already running and healthy.")
 else:
-    comfy_log = open("/content/comfyui.log", "w")
-    comfy = subprocess.Popen(
-        [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188", "--preview-method", "none"],
-        cwd="/content/ComfyUI",
-        stdout=comfy_log,
-        stderr=subprocess.STDOUT,
-    )
+    with open("/content/comfyui.log", "w") as comfy_log:
+        comfy = subprocess.Popen(
+            [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188", "--preview-method", "none"],
+            cwd="/content/ComfyUI",
+            stdout=comfy_log,
+            stderr=subprocess.STDOUT,
+        )
     for i in range(180):
         if comfy_healthy():
             print(f"ComfyUI is ready ({i+1}s).")
@@ -204,6 +234,12 @@ else:
             raise RuntimeError("ComfyUI failed to start.")
         time.sleep(1)
     else:
+        comfy.terminate()
+        try:
+            comfy.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            comfy.kill()
+            comfy.wait()
         with open("/content/comfyui.log", "r", errors="replace") as f:
             print("".join(f.readlines()[-40:]))
         raise RuntimeError("ComfyUI did not become healthy within 180s.")
@@ -213,6 +249,7 @@ else:
 import os, subprocess, sys
 from google.colab import userdata
 
+bot_handle = globals().get("BOT_USERNAME", "your bot")
 env = os.environ.copy()
 env["TELEGRAM_BOT_TOKEN"] = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
 env["ADMIN_USER_IDS"] = (userdata.get("ADMIN_USER_IDS") or "").strip()
@@ -226,7 +263,7 @@ env["DEFAULT_MODE"] = DEFAULT_MODE
 env["BASE_RESOLUTION"] = "1024"
 env["PYTHONUNBUFFERED"] = "1"
 
-print("Starting Telegram bot... check @yellow_collab_bot for '🟢 Bot is online.'")
+print(f"Starting Telegram bot... check {bot_handle} for '🟢 Bot is online.'")
 proc = subprocess.Popen(
     [sys.executable, "-m", "yellowbot.main"],
     env=env,
@@ -235,25 +272,31 @@ proc = subprocess.Popen(
     text=True,
     bufsize=1,
 )
+interrupted = False
 try:
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        print(line, end="", flush=True)
+    if proc.stdout is not None:
+        for line in proc.stdout:
+            print(line, end="", flush=True)
     rc = proc.wait()
 except KeyboardInterrupt:
-    print("\\nStopping bot...")
+    interrupted = True
+    print("\\nStopping bot cleanly...")
     proc.terminate()
     try:
         rc = proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         proc.kill()
         rc = proc.wait()
+finally:
+    if proc.stdout is not None:
+        proc.stdout.close()
 
-if rc != 0:
+if not interrupted and rc != 0:
     raise RuntimeError(
         f"Bot stopped with exit code {rc}. Check the log lines above. "
         "If it says 'Unauthorized' / 'InvalidToken', check TELEGRAM_BOT_TOKEN in 🔑 Secrets."
     )
+print("Bot stopped.")
 """),
 ]
 

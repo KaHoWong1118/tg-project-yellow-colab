@@ -10,7 +10,7 @@ import uuid
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from telegram import InputMediaPhoto
+from telegram import InputMediaDocument, InputMediaPhoto, ReplyParameters
 from telegram.error import BadRequest, NetworkError, TelegramError
 from telegram.ext import (
     Application,
@@ -135,13 +135,14 @@ async def execute_job(ctx: BotContext, job: Job) -> list[bytes]:
 
 
 async def send_results(bot, ctx: BotContext, job: Job, images: list[bytes], elapsed: float) -> None:
+    rp = ReplyParameters(message_id=job.reply_to, allow_sending_without_reply=True)
     if not images:
         note = (
             "Output was withheld by the SFW safety filter."
             if job.effective_mode == "sfw"
             else "ComfyUI returned no images."
         )
-        await bot.send_message(job.chat_id, note, reply_to_message_id=job.reply_to)
+        await bot.send_message(job.chat_id, note, reply_parameters=rp)
         return
 
     caption_bits = [f"seed {job.seed}", f"{elapsed:.1f}s"]
@@ -157,7 +158,7 @@ async def send_results(bot, ctx: BotContext, job: Job, images: list[bytes], elap
             document=images[0],
             filename=f"upscaled_{job.seed}.png",
             caption=f"Upscaled · {caption}",
-            reply_to_message_id=job.reply_to,
+            reply_parameters=rp,
         )
         return
 
@@ -175,7 +176,7 @@ async def send_results(bot, ctx: BotContext, job: Job, images: list[bytes], elap
                 filename=f"yellow_{job.seed}.png",
                 caption=caption,
                 reply_markup=kb,
-                reply_to_message_id=job.reply_to,
+                reply_parameters=rp,
             )
         else:
             try:
@@ -184,7 +185,7 @@ async def send_results(bot, ctx: BotContext, job: Job, images: list[bytes], elap
                     photo=img,
                     caption=caption,
                     reply_markup=kb,
-                    reply_to_message_id=job.reply_to,
+                    reply_parameters=rp,
                 )
             except BadRequest:
                 await bot.send_document(
@@ -193,20 +194,39 @@ async def send_results(bot, ctx: BotContext, job: Job, images: list[bytes], elap
                     filename=f"yellow_{job.seed}.png",
                     caption=caption,
                     reply_markup=kb,
-                    reply_to_message_id=job.reply_to,
+                    reply_parameters=rp,
                 )
         return
 
-    # Batch of 2-4 images: send as an album, then a compact action bar for the first image.
-    media = [
-        InputMediaPhoto(media=img, caption=caption if i == 0 else None)
-        for i, img in enumerate(images)
-    ]
-    await bot.send_media_group(
-        chat_id=job.chat_id,
-        media=media,
-        reply_to_message_id=job.reply_to,
-    )
+    # Batch of 2-4 images: send as an album (falling back to documents if oversized/rejected).
+    if any(len(img) > 9_500_000 for img in images):
+        docs = [
+            InputMediaDocument(
+                media=img,
+                filename=f"yellow_{job.seed}_{i+1}.png",
+                caption=caption if i == 0 else None,
+            )
+            for i, img in enumerate(images)
+        ]
+        await bot.send_media_group(chat_id=job.chat_id, media=docs, reply_parameters=rp)
+    else:
+        media = [
+            InputMediaPhoto(media=img, caption=caption if i == 0 else None)
+            for i, img in enumerate(images)
+        ]
+        try:
+            await bot.send_media_group(chat_id=job.chat_id, media=media, reply_parameters=rp)
+        except BadRequest:
+            docs = [
+                InputMediaDocument(
+                    media=img,
+                    filename=f"yellow_{job.seed}_{i+1}.png",
+                    caption=caption if i == 0 else None,
+                )
+                for i, img in enumerate(images)
+            ]
+            await bot.send_media_group(chat_id=job.chat_id, media=docs, reply_parameters=rp)
+
     await bot.send_message(
         chat_id=job.chat_id,
         text=f"Actions for image #1 ({caption}):",
@@ -244,13 +264,21 @@ async def worker_loop(app: Application) -> None:
             log.error("ComfyUI unreachable on job %s: %s", job.job_id, exc)
             await notify_admins(app.bot, ctx.config.admin_ids, f"⚠️ Alert: {exc}")
             try:
-                await app.bot.send_message(job.chat_id, str(exc), reply_to_message_id=job.reply_to)
+                await app.bot.send_message(
+                    job.chat_id,
+                    str(exc),
+                    reply_parameters=ReplyParameters(message_id=job.reply_to, allow_sending_without_reply=True),
+                )
             except TelegramError:
                 pass
         except (ComfyOOMError, ComfyTimeoutError, ComfyError) as exc:
             log.warning("Job %s failed: %s", job.job_id, exc)
             try:
-                await app.bot.send_message(job.chat_id, str(exc), reply_to_message_id=job.reply_to)
+                await app.bot.send_message(
+                    job.chat_id,
+                    str(exc),
+                    reply_parameters=ReplyParameters(message_id=job.reply_to, allow_sending_without_reply=True),
+                )
             except TelegramError:
                 pass
         except NetworkError as exc:
@@ -261,7 +289,7 @@ async def worker_loop(app: Application) -> None:
                 await app.bot.send_message(
                     job.chat_id,
                     f"Something went wrong while generating: {exc}",
-                    reply_to_message_id=job.reply_to,
+                    reply_parameters=ReplyParameters(message_id=job.reply_to, allow_sending_without_reply=True),
                 )
             except TelegramError:
                 pass
@@ -303,7 +331,7 @@ def build_application(
             f"🟢 Bot is online.\n• Mode: {mode}\n• Default model: {config.default_checkpoint}",
         )
 
-    async def post_shutdown(app: Application) -> None:
+    async def post_stop(app: Application) -> None:
         ctx.stop_event.set()
         task: asyncio.Task | None = app.bot_data.get("worker")
         if task and not task.done():
@@ -312,10 +340,10 @@ def build_application(
                 await task
             except asyncio.CancelledError:
                 pass
-        try:
-            await notify_admins(app.bot, config.admin_ids, "🔴 Bot is offline.")
-        except Exception:
-            pass
+        await notify_admins(app.bot, config.admin_ids, "🔴 Bot is offline.")
+
+    async def post_shutdown(app: Application) -> None:
+        ctx.stop_event.set()
         await ctx.comfy.close()
         log.info("yellowbot stopped.")
 
@@ -323,6 +351,7 @@ def build_application(
         Application.builder()
         .token(config.token)
         .post_init(post_init)
+        .post_stop(post_stop)
         .post_shutdown(post_shutdown)
         .build()
     )

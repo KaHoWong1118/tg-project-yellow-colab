@@ -40,7 +40,7 @@ _MINOR_PATTERNS = [
     r"\bjailbait\b",
     r"\bcp\b",
     r"\bcsam\b",
-    r"\b(1[0-7]|[1-9])\s*(yo|y/o|y\.o\.|years?[\s-]old)\b",
+    r"\b(1[0-7]|[1-9])[\s-]*(yo|y/o|y\.o\.|yrs?|years?[\s-]old)\b",
 ]
 _MINOR_RE = re.compile("|".join(_MINOR_PATTERNS), re.IGNORECASE)
 
@@ -61,6 +61,9 @@ _SFW_BLOCK_PATTERNS = [
     r"\bcock\b",
     r"\bdick\b",
     r"\bboobs?\b",
+    r"\bbreasts?\b",
+    r"\bbutt(ocks?)?\b",
+    r"\blingerie\b",
     r"\btits?\b",
     r"\bnipples?\b",
     r"\bfuck(ing|ed)?\b",

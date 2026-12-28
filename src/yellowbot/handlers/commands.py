@@ -31,6 +31,10 @@ def _get_ctx(context: ContextTypes.DEFAULT_TYPE) -> BotContext:
     return context.application.bot_data["ctx"]
 
 
+def _valid_update(update: Update) -> bool:
+    return update.effective_user is not None and update.message is not None
+
+
 def settings_text_and_keyboard(ctx: BotContext, user_id: int) -> tuple[str, InlineKeyboardMarkup]:
     s = ctx.store.get_user_settings(user_id)
     steps = s.steps if s.steps is not None else ctx.config.default_steps
@@ -87,11 +91,15 @@ def settings_text_and_keyboard(ctx: BotContext, user_id: int) -> tuple[str, Inli
 
 
 async def cmd_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _valid_update(update):
+        return
     uid = update.effective_user.id
     await update.message.reply_text(f"Your Telegram user ID is {uid}")
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _valid_update(update):
+        return
     ctx = _get_ctx(context)
     uid = update.effective_user.id
     if not ctx.is_authorized(uid):
@@ -107,6 +115,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _valid_update(update):
+        return
     ctx = _get_ctx(context)
     uid = update.effective_user.id
     if not ctx.is_authorized(uid):
@@ -116,6 +126,8 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_settings(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _valid_update(update):
+        return
     ctx = _get_ctx(context)
     uid = update.effective_user.id
     if not ctx.is_authorized(uid):
@@ -126,6 +138,8 @@ async def cmd_settings(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def cmd_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _valid_update(update):
+        return
     ctx = _get_ctx(context)
     uid = update.effective_user.id
     if not ctx.is_authorized(uid):
@@ -137,9 +151,11 @@ async def cmd_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text("ComfyUI is not responding right now. Please try again shortly.")
         return
     if not ckpts:
-        await update.message.reply_text("No checkpoints found in Drive yet.")
+        await update.message.reply_text("No checkpoints found in storage yet.")
         return
     current = ctx.store.get_user_settings(uid).model or ctx.config.default_checkpoint
+    shown = ckpts[:20]
+    ctx.picker_checkpoints[uid] = shown
     rows = [
         [
             InlineKeyboardButton(
@@ -147,9 +163,8 @@ async def cmd_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 callback_data=f"model:{i}",
             )
         ]
-        for i, name in enumerate(ckpts[:20])
+        for i, name in enumerate(shown)
     ]
-    ctx.config.extra["last_checkpoints"] = ckpts[:20]
     await update.message.reply_text(
         f"Available models (current: {current}):",
         reply_markup=InlineKeyboardMarkup(rows),
@@ -157,6 +172,8 @@ async def cmd_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_lora(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _valid_update(update):
+        return
     ctx = _get_ctx(context)
     uid = update.effective_user.id
     if not ctx.is_authorized(uid):
@@ -168,8 +185,10 @@ async def cmd_lora(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text("ComfyUI is not responding right now. Please try again shortly.")
         return
     current = ctx.store.get_user_settings(uid).lora
+    shown = loras[:20]
+    ctx.picker_loras[uid] = shown
     rows = [[InlineKeyboardButton("✓ None" if not current else "None", callback_data="lora:none")]]
-    for i, name in enumerate(loras[:20]):
+    for i, name in enumerate(shown):
         rows.append(
             [
                 InlineKeyboardButton(
@@ -178,7 +197,6 @@ async def cmd_lora(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 )
             ]
         )
-    ctx.config.extra["last_loras"] = loras[:20]
     msg = (
         f"Available LoRAs (current: {current or 'none'}):"
         if loras
@@ -188,6 +206,8 @@ async def cmd_lora(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _valid_update(update):
+        return
     ctx = _get_ctx(context)
     uid = update.effective_user.id
     if not ctx.is_authorized(uid):
@@ -210,6 +230,8 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 
 async def cmd_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _valid_update(update):
+        return
     ctx = _get_ctx(context)
     uid = update.effective_user.id
     if not ctx.is_authorized(uid):

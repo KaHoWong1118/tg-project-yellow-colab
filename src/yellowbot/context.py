@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import BadRequest
 
 from .comfy.client import ComfyClient
 from .config import Config
@@ -32,12 +33,30 @@ class BotContext:
     face_checker: FaceCheckerProto
     nsfw_checker: NSFWCheckerProto
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
+    picker_checkpoints: dict[int, list[str]] = field(default_factory=dict)
+    picker_loras: dict[int, list[str]] = field(default_factory=dict)
 
     def is_authorized(self, user_id: int) -> bool:
         return self.store.is_allowed(user_id)
 
     def is_ready(self, user_id: int) -> bool:
         return self.store.is_allowed(user_id) and self.store.has_accepted_rules(user_id)
+
+
+async def safe_edit_text(
+    query,
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    """Edit a callback message, ignoring Telegram's harmless 'Message is not modified' error."""
+    try:
+        if reply_markup is not None:
+            await query.edit_message_text(text, reply_markup=reply_markup)
+        else:
+            await query.edit_message_text(text)
+    except BadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
 
 
 def rules_keyboard() -> InlineKeyboardMarkup:

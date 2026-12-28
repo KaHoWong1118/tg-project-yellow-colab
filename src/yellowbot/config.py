@@ -86,6 +86,11 @@ class Config:
     result_cache_size: int = 200
     extra: dict = field(default_factory=dict, compare=False)
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "data_dir", Path(self.data_dir))
+        object.__setattr__(self, "log_dir", Path(self.log_dir))
+        object.__setattr__(self, "output_dir", Path(self.output_dir))
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Config":
         env = os.environ if env is None else env
@@ -98,7 +103,7 @@ class Config:
         if not admins:
             raise ConfigError(
                 "ADMIN_USER_IDS is empty. Put your Telegram user ID there "
-                "(message @userinfobot on Telegram to find it)."
+                "(message @getmyid_bot or @RawDataBot on Telegram to find it)."
             )
         mode = (env.get("DEFAULT_MODE") or "adult").strip().lower()
         if mode not in MODES:
@@ -106,6 +111,8 @@ class Config:
         base_res = _int(env, "BASE_RESOLUTION", 1024, 256, 2048)
         if base_res % 64:
             raise ConfigError("BASE_RESOLUTION must be a multiple of 64")
+        max_steps = _int(env, "MAX_STEPS", 60, 1, 150)
+        default_steps = _int(env, "DEFAULT_STEPS", min(25, max_steps), 1, max_steps)
 
         return cls(
             token=token,
@@ -117,9 +124,9 @@ class Config:
             default_checkpoint=env.get("DEFAULT_CHECKPOINT") or cls.default_checkpoint,
             upscale_model=env.get("UPSCALE_MODEL") or cls.upscale_model,
             default_mode=mode,
-            default_steps=_int(env, "DEFAULT_STEPS", 25, 1, 150),
-            default_cfg=_float(env, "DEFAULT_CFG", 7.0, 1.0, 30.0),
-            max_steps=_int(env, "MAX_STEPS", 60, 1, 150),
+            default_steps=default_steps,
+            default_cfg=_float(env, "DEFAULT_CFG", 7.0, 1.0, 20.0),
+            max_steps=max_steps,
             max_batch=_int(env, "MAX_BATCH", 4, 1, 8),
             max_prompt_len=_int(env, "MAX_PROMPT_LEN", 1000, 10, 4000),
             max_pending_per_user=_int(env, "MAX_PENDING_PER_USER", 2, 1, 20),

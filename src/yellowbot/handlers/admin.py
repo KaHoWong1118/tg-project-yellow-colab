@@ -14,6 +14,8 @@ def _get_ctx(context: ContextTypes.DEFAULT_TYPE) -> BotContext:
 
 
 async def _require_admin(update: Update, ctx: BotContext) -> bool:
+    if update.effective_user is None or update.message is None:
+        return False
     uid = update.effective_user.id
     if not ctx.store.is_admin(uid):
         await update.message.reply_text("Admin only.")
@@ -33,6 +35,9 @@ async def cmd_allow(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     except ValueError:
         await update.message.reply_text("User ID must be an integer.")
         return
+    if target_id <= 0:
+        await update.message.reply_text("User ID must be a positive integer.")
+        return
     note = " ".join(context.args[1:]) if len(context.args) > 1 else ""
     ctx.store.allow_user(target_id, added_by=update.effective_user.id, note=note)
     await update.message.reply_text(f"Allowed user {target_id}.")
@@ -50,8 +55,13 @@ async def cmd_revoke(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     except ValueError:
         await update.message.reply_text("User ID must be an integer.")
         return
+    if target_id <= 0:
+        await update.message.reply_text("User ID must be a positive integer.")
+        return
     if ctx.store.revoke_user(target_id):
-        await update.message.reply_text(f"Revoked user {target_id}.")
+        cancelled = ctx.queue.cancel_user_pending(target_id)
+        suffix = f" (cancelled {cancelled} pending job(s))" if cancelled else ""
+        await update.message.reply_text(f"Revoked user {target_id}{suffix}.")
     else:
         await update.message.reply_text(
             f"Could not revoke {target_id} (either not listed or an admin)."
@@ -69,7 +79,18 @@ async def cmd_users(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         accepted = "✓ rules" if u.accepted_rules else "pending rules"
         note = f" — {u.note}" if u.note else ""
         lines.append(f"• {u.user_id}{role} [{accepted}]{note}")
-    await update.message.reply_text("\n".join(lines))
+
+    chunk: list[str] = []
+    size = 0
+    for line in lines:
+        if chunk and size + len(line) + 1 > 3800:
+            await update.message.reply_text("\n".join(chunk))
+            chunk = []
+            size = 0
+        chunk.append(line)
+        size += len(line) + 1
+    if chunk:
+        await update.message.reply_text("\n".join(chunk))
 
 
 async def cmd_mode(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

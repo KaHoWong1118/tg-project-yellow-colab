@@ -22,6 +22,8 @@ def _get_ctx(context: ContextTypes.DEFAULT_TYPE) -> BotContext:
 
 
 async def _ensure_ready(update: Update, ctx: BotContext) -> bool:
+    if update.effective_user is None or update.message is None:
+        return False
     uid = update.effective_user.id
     if not ctx.is_authorized(uid):
         await update.message.reply_text(
@@ -33,6 +35,15 @@ async def _ensure_ready(update: Update, ctx: BotContext) -> bool:
         await update.message.reply_text(RULES_TEXT, reply_markup=rules_keyboard())
         return False
     return True
+
+
+def _safe_dimensions(ar: str, base_resolution: int) -> tuple[str, int, int]:
+    try:
+        w, h = resolve_dimensions(ar, base_resolution)
+        return ar, w, h
+    except FlagError:
+        w, h = resolve_dimensions("1:1", base_resolution)
+        return "1:1", w, h
 
 
 async def _resolve_model_and_lora(
@@ -65,7 +76,7 @@ async def _resolve_model_and_lora(
                     return "", None, f"LoRA '{lora}' not found. Use /lora to see available LoRAs."
                 lora = matched_lora
             else:
-                return "", None, "No LoRAs are installed in Drive yet."
+                return "", None, "No LoRAs are installed in storage yet."
         except Exception:
             pass
 
@@ -97,12 +108,12 @@ async def handle_text_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
 
     prefs = ctx.store.get_user_settings(uid)
-    ar = parsed.ar or prefs.ar
-    width, height = resolve_dimensions(ar, ctx.config.base_resolution)
-    steps = parsed.steps if parsed.steps is not None else (prefs.steps or ctx.config.default_steps)
+    ar, width, height = _safe_dimensions(parsed.ar or prefs.ar, ctx.config.base_resolution)
+    raw_steps = parsed.steps if parsed.steps is not None else (prefs.steps or ctx.config.default_steps)
+    steps = max(1, min(raw_steps, ctx.config.max_steps))
     cfg = parsed.cfg if parsed.cfg is not None else (prefs.cfg or ctx.config.default_cfg)
     seed = parsed.seed if parsed.seed is not None else random.randint(0, 2**32 - 1)
-    n = parsed.n if parsed.n is not None else prefs.n
+    n = max(1, min(parsed.n if parsed.n is not None else prefs.n, ctx.config.max_batch))
     user_neg = parsed.negative if parsed.negative is not None else prefs.negative
     negative = build_negative_prompt(user_neg, mode=mode)
     req_model = parsed.model or prefs.model
@@ -158,7 +169,13 @@ async def handle_photo_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE
         await msg.reply_text(str(exc))
         return
 
-    # Download the largest available photo size from Telegram.
+    # Fail fast on empty/overlong caption or always-on safety block before downloading the photo.
+    global_mode = ctx.store.get_global_mode()
+    pre_refusal = check_prompt(parsed.prompt, mode=global_mode, max_length=ctx.config.max_prompt_len)
+    if pre_refusal:
+        await msg.reply_text(pre_refusal)
+        return
+
     if not msg.photo:
         await msg.reply_text("Could not find a photo in that message.")
         return
@@ -170,27 +187,26 @@ async def handle_photo_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE
         await msg.reply_text("Could not download that photo from Telegram. Please try again.")
         return
 
-    global_mode = ctx.store.get_global_mode()
     effective_mode = global_mode
     face_downgraded = False
     if global_mode == "adult" and ctx.face_checker.has_face(image_bytes):
         effective_mode = "sfw"
         face_downgraded = True
 
-    refusal = check_prompt(parsed.prompt, mode=effective_mode, max_length=ctx.config.max_prompt_len)
-    if refusal:
-        if face_downgraded:
+    if face_downgraded:
+        refusal = check_prompt(parsed.prompt, mode="sfw", max_length=ctx.config.max_prompt_len)
+        if refusal:
             refusal += "\n(Human face detected in the uploaded photo, so this request ran in SFW mode.)"
-        await msg.reply_text(refusal)
-        return
+            await msg.reply_text(refusal)
+            return
 
     prefs = ctx.store.get_user_settings(uid)
-    ar = parsed.ar or prefs.ar
-    width, height = resolve_dimensions(ar, ctx.config.base_resolution)
-    steps = parsed.steps if parsed.steps is not None else (prefs.steps or ctx.config.default_steps)
+    ar, width, height = _safe_dimensions(parsed.ar or prefs.ar, ctx.config.base_resolution)
+    raw_steps = parsed.steps if parsed.steps is not None else (prefs.steps or ctx.config.default_steps)
+    steps = max(1, min(raw_steps, ctx.config.max_steps))
     cfg = parsed.cfg if parsed.cfg is not None else (prefs.cfg or ctx.config.default_cfg)
     seed = parsed.seed if parsed.seed is not None else random.randint(0, 2**32 - 1)
-    n = parsed.n if parsed.n is not None else prefs.n
+    n = max(1, min(parsed.n if parsed.n is not None else prefs.n, ctx.config.max_batch))
     strength = parsed.strength if parsed.strength is not None else prefs.strength
     user_neg = parsed.negative if parsed.negative is not None else prefs.negative
     negative = build_negative_prompt(user_neg, mode=effective_mode)

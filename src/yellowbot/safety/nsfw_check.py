@@ -43,7 +43,7 @@ class NSFWChecker:
         for item in results:
             if str(item.get("label", "")).lower() == "nsfw":
                 return float(item.get("score", 0.0))
-        return 0.0
+        raise ValueError(f"Classifier {self.model_name!r} returned no 'nsfw' label: {results!r}")
 
     def is_nsfw(self, image_bytes: bytes) -> bool:
         """Return True if the image exceeds the NSFW threshold (fails closed on error)."""

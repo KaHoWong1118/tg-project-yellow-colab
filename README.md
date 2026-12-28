@@ -34,7 +34,7 @@ flowchart LR
 - **Inline result buttons:** `Regenerate` · `Variation` · `Upscale` (Real-ESRGAN x4, sent uncompressed as a file).
 - **Model & LoRA switching:** `/model` and `/lora` list everything placed in your Drive folders.
 - **Admin controls:** `/allow`, `/revoke`, `/users`, `/mode adult|sfw`, `/stop`, plus online/offline/error alerts.
-- **Resilience:** Startup checks (GPU, secrets, Drive free space, model completeness, ComfyUI health), cooldowns, per-user queue limits, `/cancel`, friendly OOM/timeout/mismatch errors, and rotating logs.
+- **Resilience:** Notebook startup checks (GPU, secrets, Telegram token check, Drive free space, model completeness, ComfyUI health), cooldowns, per-user queue limits, `/cancel`, friendly OOM/timeout/mismatch errors, and rotating logs.
 
 ## Inline Flags
 
@@ -73,7 +73,7 @@ a misty mountain lake at sunrise --ar 16:9 --steps 30 --cfg 7 --seed 42 --n 2 --
 2. In Colab, open **Runtime → Change runtime type** and select **T4 GPU** (or **L4**).
 3. Open the **🔑 Secrets** sidebar and add:
    - `TELEGRAM_BOT_TOKEN` — from `@BotFather`
-   - `ADMIN_USER_IDS` — your Telegram user ID (message `@userinfobot` to find it)
+   - `ADMIN_USER_IDS` — your Telegram user ID (message `@getmyid_bot` or `@RawDataBot` to find it)
    - Turn **Notebook access** ON for both.
 4. Click **Runtime → Run all** and keep the tab open while testing.
 
