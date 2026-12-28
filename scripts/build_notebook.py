@@ -33,38 +33,45 @@ Runs **Telegram → ComfyUI (SDXL) → Telegram** on a Google Colab GPU.
 1. *Runtime → Change runtime type →* **T4 GPU** (or **L4**).
 2. Open the 🔑 **Secrets** panel in the left sidebar and add:
    - `TELEGRAM_BOT_TOKEN` — token from [@BotFather](https://t.me/BotFather)
-   - `ADMIN_USER_IDS` — your Telegram user ID (comma-separated if more than one). Message `@userinfobot` on Telegram to find it.
+   - `ADMIN_USER_IDS` — your Telegram user ID (message `@getmyid_bot` or `@RawDataBot` to find it)
    - Toggle **Notebook access** ON for both.
-3. Click *Runtime → Run all* and keep this tab open while using the bot.
+3. Click **▷ Run all** and keep this tab open while using the bot.
 
 When you finish: *Runtime → Disconnect and delete runtime* so you stop using compute units.
 """),
     code("""
 # 1. Verify GPU and Colab Secrets
-import subprocess, sys
+import subprocess
 from google.colab import userdata
 
 gpu = subprocess.run(
     ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
-    capture_output=True, text=True
+    capture_output=True, text=True,
 )
 if gpu.returncode != 0 or not gpu.stdout.strip():
-    raise RuntimeError("No GPU found. Go to Runtime → Change runtime type → T4 GPU.")
+    raise RuntimeError("No GPU found. Go to Runtime → Change runtime type → T4 GPU, then click Run all again.")
 print("GPU:", gpu.stdout.strip())
 
-for secret in ("TELEGRAM_BOT_TOKEN", "ADMIN_USER_IDS"):
-    val = userdata.get(secret)
-    if not val or not val.strip():
-        raise RuntimeError(f"Missing Colab Secret: {secret}. Add it under the 🔑 icon.")
+token = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
+if not token or ":" not in token:
+    raise RuntimeError("TELEGRAM_BOT_TOKEN is missing or invalid. Check it under the 🔑 Secrets icon.")
+
+admins = (userdata.get("ADMIN_USER_IDS") or "").strip()
+if not admins or not all(p.strip().isdigit() for p in admins.replace(";", ",").split(",") if p.strip()):
+    raise RuntimeError("ADMIN_USER_IDS must be your numeric Telegram user ID (e.g. 7090694...).")
+
 print("Secrets OK.")
 """),
     code("""
-# 2. Configuration & Google Drive storage
+# 2. Configuration & Storage
+# USE_DRIVE = False works immediately on mobile with zero popups.
+# Set USE_DRIVE = True (on desktop) if you want models & settings saved to Google Drive.
 REPO_URL = "https://github.com/KaHoWong1118/tg-project-yellow-colab.git"
 COMFY_TAG = "v0.50.0"
 
-USE_DRIVE = True
-BASE_DIR = "/content/drive/MyDrive/tg-project-yellow" if USE_DRIVE else "/content/tg-project-yellow"
+USE_DRIVE = False
+LOCAL_BASE = "/content/tg-project-yellow"
+DRIVE_BASE = "/content/drive/MyDrive/tg-project-yellow"
 
 CKPT_NAME = "sd_xl_base_1.0.safetensors"
 CKPT_URL = "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors"
@@ -77,38 +84,63 @@ UPSCALE_MIN_BYTES = 50_000_000
 DEFAULT_MODE = "adult"  # "adult" or "sfw" (minors + face check always stay on)
 
 import os, shutil
+
+BASE_DIR = LOCAL_BASE
 if USE_DRIVE:
-    from google.colab import drive
-    drive.mount("/content/drive")
+    try:
+        from google.colab import drive
+        drive.mount("/content/drive")
+        BASE_DIR = DRIVE_BASE
+        print("Google Drive mounted.")
+    except Exception as exc:
+        print(f"Google Drive mount failed ({exc}); falling back to temporary Colab storage.")
+        BASE_DIR = LOCAL_BASE
 
 for sub in ("models/checkpoints", "models/loras", "models/upscale_models", "data", "logs", "outputs"):
     os.makedirs(f"{BASE_DIR}/{sub}", exist_ok=True)
 
 free_gb = shutil.disk_usage(BASE_DIR).free / (1024 ** 3)
-print(f"Storage: {BASE_DIR} ({free_gb:.1f} GB free)")
+print(f"Storage ready: {BASE_DIR} ({free_gb:.1f} GB free)")
 if free_gb < 10:
     print("WARNING: Less than 10 GB free. SDXL base needs ~7 GB.")
 """),
     code("""
 # 3. Clone ComfyUI (pinned tag) + this repo, and install dependencies
-!rm -rf /content/ComfyUI /content/bot_repo
-!git clone --depth 1 --branch "{COMFY_TAG}" https://github.com/comfyanonymous/ComfyUI.git /content/ComfyUI
-!git clone --depth 1 "{REPO_URL}" /content/bot_repo
-!pip install -q -r /content/ComfyUI/requirements.txt
-!pip install -q /content/bot_repo
+import shutil, subprocess, sys
+
+def run_cmd(cmd):
+    print(">>", " ".join(cmd))
+    subprocess.run(cmd, check=True)
+
+for path in ("/content/ComfyUI", "/content/bot_repo"):
+    if os.path.exists(path):
+        shutil.rmtree(path)
+
+run_cmd(["git", "clone", "--depth", "1", "--branch", COMFY_TAG, "https://github.com/comfyanonymous/ComfyUI.git", "/content/ComfyUI"])
+run_cmd(["git", "clone", "--depth", "1", REPO_URL, "/content/bot_repo"])
+run_cmd([sys.executable, "-m", "pip", "install", "-q", "-r", "/content/ComfyUI/requirements.txt"])
+run_cmd([sys.executable, "-m", "pip", "install", "-q", "/content/bot_repo"])
+
+# Verify imports right away so any packaging issue fails fast.
+run_cmd([sys.executable, "-c", "import yellowbot, telegram, httpx, cv2, PIL; print('Imports OK')"])
 print("Install complete.")
 """),
     code("""
-# 4. Download default models to Drive (skipped if already present) and symlink into ComfyUI
+# 4. Download default models (skipped if already present) and link into ComfyUI
+import shutil, subprocess
+
 def ensure_file(path, url, min_bytes):
     if os.path.exists(path) and os.path.getsize(path) >= min_bytes:
         print(f"Already present: {path} ({os.path.getsize(path) / 1e6:.0f} MB)")
         return
+    part = f"{path}.part"
+    if os.path.exists(part):
+        os.remove(part)
     print(f"Downloading {os.path.basename(path)} ...")
-    ret = os.system(f'wget -q --show-progress -O "{path}.part" "{url}"')
-    if ret != 0 or not os.path.exists(f"{path}.part") or os.path.getsize(f"{path}.part") < min_bytes:
-        raise RuntimeError(f"Download failed or incomplete for {url}")
-    os.replace(f"{path}.part", path)
+    subprocess.run(["curl", "-fSL", "--retry", "3", "-o", part, url], check=True)
+    if not os.path.exists(part) or os.path.getsize(part) < min_bytes:
+        raise RuntimeError(f"Download incomplete for {url}")
+    os.replace(part, path)
     print(f"Saved: {path} ({os.path.getsize(path) / 1e6:.0f} MB)")
 
 ensure_file(f"{BASE_DIR}/models/checkpoints/{CKPT_NAME}", CKPT_URL, CKPT_MIN_BYTES)
@@ -116,51 +148,72 @@ ensure_file(f"{BASE_DIR}/models/upscale_models/{UPSCALE_NAME}", UPSCALE_URL, UPS
 
 for folder in ("checkpoints", "loras", "upscale_models"):
     target = f"/content/ComfyUI/models/{folder}"
-    !rm -rf "{target}"
+    if os.path.islink(target):
+        os.unlink(target)
+    elif os.path.isdir(target):
+        shutil.rmtree(target)
+    elif os.path.exists(target):
+        os.remove(target)
     os.symlink(f"{BASE_DIR}/models/{folder}", target)
 
-!ls -lh /content/ComfyUI/models/checkpoints /content/ComfyUI/models/upscale_models
+print("Checkpoints:", os.listdir("/content/ComfyUI/models/checkpoints"))
+print("Upscalers:", os.listdir("/content/ComfyUI/models/upscale_models"))
 """),
     code("""
 # 5. Start ComfyUI headless on localhost:8188 and wait for health check
-import subprocess, time, urllib.request
+import subprocess, sys, time, urllib.request
 
-comfy_log = open("/content/comfyui.log", "w")
-comfy = subprocess.Popen(
-    ["python", "main.py", "--listen", "127.0.0.1", "--port", "8188", "--preview-method", "none"],
-    cwd="/content/ComfyUI",
-    stdout=comfy_log,
-    stderr=subprocess.STDOUT,
-)
-for i in range(180):
+def comfy_healthy():
     try:
         urllib.request.urlopen("http://127.0.0.1:8188/system_stats", timeout=2)
-        print(f"ComfyUI is ready ({i+1}s).")
-        break
+        return True
     except Exception:
+        return False
+
+if comfy_healthy():
+    print("ComfyUI is already running and healthy.")
+else:
+    comfy_log = open("/content/comfyui.log", "w")
+    comfy = subprocess.Popen(
+        [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188", "--preview-method", "none"],
+        cwd="/content/ComfyUI",
+        stdout=comfy_log,
+        stderr=subprocess.STDOUT,
+    )
+    for i in range(180):
+        if comfy_healthy():
+            print(f"ComfyUI is ready ({i+1}s).")
+            break
         if comfy.poll() is not None:
             print("ComfyUI exited early! Last 40 log lines:")
-            !tail -n 40 /content/comfyui.log
+            with open("/content/comfyui.log", "r", errors="replace") as f:
+                print("".join(f.readlines()[-40:]))
             raise RuntimeError("ComfyUI failed to start.")
         time.sleep(1)
-else:
-    !tail -n 40 /content/comfyui.log
-    raise RuntimeError("ComfyUI did not become healthy within 180s.")
+    else:
+        with open("/content/comfyui.log", "r", errors="replace") as f:
+            print("".join(f.readlines()[-40:]))
+        raise RuntimeError("ComfyUI did not become healthy within 180s.")
 """),
     code("""
 # 6. Launch the Telegram bot (press ■ to stop cleanly)
-os.environ["TELEGRAM_BOT_TOKEN"] = userdata.get("TELEGRAM_BOT_TOKEN")
-os.environ["ADMIN_USER_IDS"] = userdata.get("ADMIN_USER_IDS")
-os.environ["COMFY_URL"] = "http://127.0.0.1:8188"
-os.environ["DATA_DIR"] = f"{BASE_DIR}/data"
-os.environ["LOG_DIR"] = f"{BASE_DIR}/logs"
-os.environ["OUTPUT_DIR"] = f"{BASE_DIR}/outputs"
-os.environ["DEFAULT_CHECKPOINT"] = CKPT_NAME
-os.environ["UPSCALE_MODEL"] = UPSCALE_NAME
-os.environ["DEFAULT_MODE"] = DEFAULT_MODE
-os.environ["BASE_RESOLUTION"] = "1024"
+import os, subprocess, sys
+from google.colab import userdata
 
-!python -m yellowbot.main
+env = os.environ.copy()
+env["TELEGRAM_BOT_TOKEN"] = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
+env["ADMIN_USER_IDS"] = (userdata.get("ADMIN_USER_IDS") or "").strip()
+env["COMFY_URL"] = "http://127.0.0.1:8188"
+env["DATA_DIR"] = f"{BASE_DIR}/data"
+env["LOG_DIR"] = f"{BASE_DIR}/logs"
+env["OUTPUT_DIR"] = f"{BASE_DIR}/outputs"
+env["DEFAULT_CHECKPOINT"] = CKPT_NAME
+env["UPSCALE_MODEL"] = UPSCALE_NAME
+env["DEFAULT_MODE"] = DEFAULT_MODE
+env["BASE_RESOLUTION"] = "1024"
+
+print("Starting Telegram bot... check @yellow_collab_bot for '🟢 Bot is online.'")
+subprocess.run([sys.executable, "-m", "yellowbot.main"], env=env, check=False)
 """),
 ]
 
