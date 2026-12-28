@@ -56,6 +56,19 @@ token = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
 if not token or ":" not in token:
     raise RuntimeError("TELEGRAM_BOT_TOKEN is missing or invalid. Check it under the 🔑 Secrets icon.")
 
+import json, urllib.error, urllib.request
+try:
+    with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getMe", timeout=10) as resp:
+        info = json.loads(resp.read().decode("utf-8"))
+        if not info.get("ok"):
+            raise RuntimeError("Telegram rejected TELEGRAM_BOT_TOKEN. Re-copy the full token from @BotFather.")
+        print("Telegram bot OK: @" + str(info["result"].get("username", "unknown")))
+except urllib.error.HTTPError as exc:
+    raise RuntimeError(
+        f"Telegram rejected TELEGRAM_BOT_TOKEN (HTTP {exc.code}). "
+        "Open @BotFather → /token → pick your bot → paste the FULL token into 🔑 Secrets."
+    ) from None
+
 admins = (userdata.get("ADMIN_USER_IDS") or "").strip()
 if not admins or not all(p.strip().isdigit() for p in admins.replace(";", ",").split(",") if p.strip()):
     raise RuntimeError("ADMIN_USER_IDS must be your numeric Telegram user ID (e.g. 7090694...).")
@@ -211,9 +224,36 @@ env["DEFAULT_CHECKPOINT"] = CKPT_NAME
 env["UPSCALE_MODEL"] = UPSCALE_NAME
 env["DEFAULT_MODE"] = DEFAULT_MODE
 env["BASE_RESOLUTION"] = "1024"
+env["PYTHONUNBUFFERED"] = "1"
 
 print("Starting Telegram bot... check @yellow_collab_bot for '🟢 Bot is online.'")
-subprocess.run([sys.executable, "-m", "yellowbot.main"], env=env, check=False)
+proc = subprocess.Popen(
+    [sys.executable, "-m", "yellowbot.main"],
+    env=env,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
+    bufsize=1,
+)
+try:
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+    rc = proc.wait()
+except KeyboardInterrupt:
+    print("\\nStopping bot...")
+    proc.terminate()
+    try:
+        rc = proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        rc = proc.wait()
+
+if rc != 0:
+    raise RuntimeError(
+        f"Bot stopped with exit code {rc}. Check the log lines above. "
+        "If it says 'Unauthorized' / 'InvalidToken', check TELEGRAM_BOT_TOKEN in 🔑 Secrets."
+    )
 """),
 ]
 
