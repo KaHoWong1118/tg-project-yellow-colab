@@ -61,8 +61,12 @@ def _get_secret(name):
             "Add it under the 🔑 Secrets panel and turn Notebook access ON."
         ) from None
 
-token = _get_secret("TELEGRAM_BOT_TOKEN")
-if not token or ":" not in token:
+raw_token = _get_secret("TELEGRAM_BOT_TOKEN")
+token_lines = [ln.strip() for ln in raw_token.replace("\\r", "\\n").splitlines() if ln.strip()]
+if len(token_lines) > 1:
+    print("NOTE: TELEGRAM_BOT_TOKEN had multiple lines (looks pasted twice); using the first line.")
+token = token_lines[0] if token_lines else ""
+if not token or ":" not in token or any(ch.isspace() for ch in token):
     raise RuntimeError("TELEGRAM_BOT_TOKEN is missing or invalid. Check it under the 🔑 Secrets icon.")
 
 BOT_USERNAME = "your bot"

@@ -49,6 +49,15 @@ def test_notebook_cells_self_contained_and_clean_stop():
     assert "@yellow_collab_bot" not in cell6
 
 
+def test_notebook_sanitizes_multiline_token_in_cell1_and_cell6():
+    nb = json.loads(NB_PATH.read_text(encoding="utf-8"))
+    cell1 = "".join(nb["cells"][1]["source"])
+    cell6 = "".join(nb["cells"][6]["source"])
+    for label, src in (("cell1", cell1), ("cell6", cell6)):
+        assert "token_lines" in src, f"{label} missing multiline token sanitizer"
+        assert 'replace("\\r", "\\n").splitlines()' in src, f"{label} missing CRLF split"
+
+
 def test_notebook_matches_builder_script():
     before = NB_PATH.read_text(encoding="utf-8")
     subprocess.run([sys.executable, str(BUILDER_PATH)], check=True)
