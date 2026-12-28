@@ -64,12 +64,12 @@ print("Secrets OK.")
 """),
     code("""
 # 2. Configuration & Storage
-# USE_DRIVE = False works immediately on mobile with zero popups.
-# Set USE_DRIVE = True (on desktop) if you want models & settings saved to Google Drive.
+# USE_DRIVE = True saves models & settings to Google Drive (faster future starts).
+# If the Drive popup is blocked or fails, it automatically falls back to temporary Colab storage.
 REPO_URL = "https://github.com/KaHoWong1118/tg-project-yellow-colab.git"
 COMFY_TAG = "v0.50.0"
 
-USE_DRIVE = False
+USE_DRIVE = True
 LOCAL_BASE = "/content/tg-project-yellow"
 DRIVE_BASE = "/content/drive/MyDrive/tg-project-yellow"
 

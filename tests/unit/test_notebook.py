@@ -24,8 +24,8 @@ def test_notebook_structure_and_syntax():
         compile(src, f"<colab_cell_{idx}>", "exec")
 
 
-def test_notebook_defaults_avoid_mobile_drive_popup():
+def test_notebook_drive_enabled_with_safe_fallback():
     nb = json.loads(NB_PATH.read_text(encoding="utf-8"))
     cell2 = "".join(nb["cells"][2]["source"])
-    assert "USE_DRIVE = False" in cell2
+    assert "USE_DRIVE = True" in cell2
     assert "falling back to temporary Colab storage" in cell2
