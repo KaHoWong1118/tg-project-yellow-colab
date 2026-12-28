@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+dist/
+build/
+
+# Runtime data & secrets
+.env
+data/
+logs/
+outputs/
+*.log
+
+# Model weights (stored in Google Drive, not git)
+*.safetensors
+*.ckpt
+*.pth
