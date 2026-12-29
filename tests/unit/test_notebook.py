@@ -58,6 +58,22 @@ def test_notebook_sanitizes_multiline_token_in_cell1_and_cell6():
         assert 'replace("\\r", "\\n").splitlines()' in src, f"{label} missing CRLF split"
 
 
+def test_notebook_supports_cpu_fallback():
+    nb = json.loads(NB_PATH.read_text(encoding="utf-8"))
+    cell1 = "".join(nb["cells"][1]["source"])
+    cell4 = "".join(nb["cells"][4]["source"])
+    cell5 = "".join(nb["cells"][5]["source"])
+    cell6 = "".join(nb["cells"][6]["source"])
+
+    assert "USE_CPU = True" in cell1
+    assert "FileNotFoundError" in cell1
+    assert "No GPU found." not in cell1 or "raise RuntimeError(\"No GPU found" not in cell1
+    assert 'v1-5-pruned-emaonly-fp16.safetensors' in cell4 and "USE_CPU" in cell4
+    assert '"--cpu"' in cell5
+    assert 'JOB_TIMEOUT' in cell6 and '"1800"' in cell6
+    assert '"512"' in cell6
+
+
 def test_notebook_matches_builder_script():
     before = NB_PATH.read_text(encoding="utf-8")
     subprocess.run([sys.executable, str(BUILDER_PATH)], check=True)

@@ -45,13 +45,22 @@ When you finish: *Runtime → Disconnect and delete runtime* so you stop using c
 import json, subprocess, urllib.error, urllib.request
 from google.colab import userdata
 
-gpu = subprocess.run(
-    ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
-    capture_output=True, text=True,
-)
-if gpu.returncode != 0 or not gpu.stdout.strip():
-    raise RuntimeError("No GPU found. Go to Runtime → Change runtime type → T4 GPU, then click Run all again.")
-print("GPU:", gpu.stdout.strip())
+USE_CPU = False
+try:
+    gpu = subprocess.run(
+        ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+        capture_output=True, text=True,
+    )
+    if gpu.returncode == 0 and gpu.stdout.strip():
+        print("GPU:", gpu.stdout.strip())
+    else:
+        USE_CPU = True
+except (FileNotFoundError, OSError):
+    USE_CPU = True
+
+if USE_CPU:
+    print("No GPU found — running in CPU mode (slower than T4/L4; SD 1.5 at 512px is recommended).")
+    print("Tip: for faster images, switch Runtime → Change runtime type → T4 GPU.")
 
 def _get_secret(name):
     try:
@@ -285,7 +294,10 @@ for enabled, name, url, min_bytes in MODEL_CATALOG:
 if not downloaded_ckpts:
     raise RuntimeError("No checkpoints are available. Free up disk space or pick a smaller model (e.g. SD 1.5).")
 
-if CKPT_NAME not in downloaded_ckpts:
+if globals().get("USE_CPU", False) and "v1-5-pruned-emaonly-fp16.safetensors" in downloaded_ckpts:
+    CKPT_NAME = "v1-5-pruned-emaonly-fp16.safetensors"
+    print(f"CPU mode: defaulting to faster checkpoint {CKPT_NAME} (others still available via /model).")
+elif CKPT_NAME not in downloaded_ckpts:
     CKPT_NAME = downloaded_ckpts[0]
     print(f"Default checkpoint set to: {CKPT_NAME}")
 
@@ -319,14 +331,28 @@ def comfy_healthy():
 if comfy_healthy():
     print("ComfyUI is already running and healthy.")
 else:
+    use_cpu = globals().get("USE_CPU")
+    if use_cpu is None:
+        try:
+            g = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True)
+            use_cpu = not (g.returncode == 0 and g.stdout.strip())
+        except (FileNotFoundError, OSError):
+            use_cpu = True
+    comfy_cmd = [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188", "--preview-method", "none"]
+    if use_cpu:
+        comfy_cmd.append("--cpu")
+        print("Starting ComfyUI in CPU mode (--cpu)...")
+    else:
+        print("Starting ComfyUI in GPU mode...")
+    wait_secs = 240 if use_cpu else 180
     with open("/content/comfyui.log", "w") as comfy_log:
         comfy = subprocess.Popen(
-            [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188", "--preview-method", "none"],
+            comfy_cmd,
             cwd="/content/ComfyUI",
             stdout=comfy_log,
             stderr=subprocess.STDOUT,
         )
-    for i in range(180):
+    for i in range(wait_secs):
         if comfy_healthy():
             print(f"ComfyUI is ready ({i+1}s).")
             break
@@ -345,7 +371,7 @@ else:
             comfy.wait()
         with open("/content/comfyui.log", "r", errors="replace") as f:
             print("".join(f.readlines()[-40:]))
-        raise RuntimeError("ComfyUI did not become healthy within 180s.")
+        raise RuntimeError(f"ComfyUI did not become healthy within {wait_secs}s.")
 """),
     code("""
 # 6. Launch the Telegram bot (press ■ to stop cleanly)
@@ -365,10 +391,13 @@ env["OUTPUT_DIR"] = f"{BASE_DIR}/outputs"
 env["DEFAULT_CHECKPOINT"] = CKPT_NAME
 env["UPSCALE_MODEL"] = UPSCALE_NAME
 env["DEFAULT_MODE"] = DEFAULT_MODE
-env["BASE_RESOLUTION"] = "1024"
+use_cpu = globals().get("USE_CPU", False)
+env["BASE_RESOLUTION"] = "512" if use_cpu else "1024"
+env["JOB_TIMEOUT"] = "1800" if use_cpu else "900"
 env["PYTHONUNBUFFERED"] = "1"
 
-print(f"Starting Telegram bot... check {bot_handle} for '🟢 Bot is online.'")
+mode_tag = "CPU" if use_cpu else "GPU"
+print(f"Starting Telegram bot ({mode_tag} mode)... check {bot_handle} for '🟢 Bot is online.'")
 proc = subprocess.Popen(
     [sys.executable, "-m", "yellowbot.main"],
     env=env,
