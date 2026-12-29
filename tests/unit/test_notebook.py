@@ -61,6 +61,8 @@ def test_notebook_sanitizes_multiline_token_in_cell1_and_cell6():
 def test_notebook_supports_cpu_fallback():
     nb = json.loads(NB_PATH.read_text(encoding="utf-8"))
     cell1 = "".join(nb["cells"][1]["source"])
+    cell2 = "".join(nb["cells"][2]["source"])
+    cell3 = "".join(nb["cells"][3]["source"])
     cell4 = "".join(nb["cells"][4]["source"])
     cell5 = "".join(nb["cells"][5]["source"])
     cell6 = "".join(nb["cells"][6]["source"])
@@ -68,10 +70,16 @@ def test_notebook_supports_cpu_fallback():
     assert "USE_CPU = True" in cell1
     assert "FileNotFoundError" in cell1
     assert "No GPU found." not in cell1 or "raise RuntimeError(\"No GPU found" not in cell1
+    assert 'os.path.ismount("/content/drive")' in cell2
+    assert "credential propagation" in cell2
+    assert "comfy_aimdo.control" in cell3
+    assert "comfy_aimdo.control" in cell5
+    assert "KeyboardInterrupt" in cell5
     assert 'v1-5-pruned-emaonly-fp16.safetensors' in cell4 and "USE_CPU" in cell4
     assert '"--cpu"' in cell5
     assert 'JOB_TIMEOUT' in cell6 and '"1800"' in cell6
     assert '"512"' in cell6
+    assert "_get_secret_safe" in cell6
 
 
 def test_notebook_matches_builder_script():

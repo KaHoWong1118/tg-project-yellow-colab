@@ -27,21 +27,22 @@ cells = [
     md("""
 # tg-project-yellow-colab
 
-Runs **Telegram → ComfyUI (multi-model SDXL / SD 1.5) → Telegram** on a Google Colab GPU.
+Runs **Telegram → ComfyUI (multi-model SDXL / SD 1.5) → Telegram** on a Google Colab GPU (or CPU fallback).
 
 ### Before you click *Run all*
-1. *Runtime → Change runtime type →* **T4 GPU** (or **L4**).
+1. *Runtime → Change runtime type →* **T4 GPU** (or **L4**). *(CPU also works for SD 1.5, just slower.)*
 2. Open the 🔑 **Secrets** panel in the left sidebar and add:
-   - `TELEGRAM_BOT_TOKEN` — token from [@BotFather](https://t.me/BotFather)
+   - `TELEGRAM_BOT_TOKEN` — token from [@BotFather](https://t.me/BotFather) *(paste once)*
    - `ADMIN_USER_IDS` — your Telegram user ID (message `@getmyid_bot` or `@RawDataBot` to find it)
-   - Toggle **Notebook access** ON for both.
-3. Optional: tick extra models in **Cell 2** to compare them with `/compare <description>` in Telegram.
+   - *(Optional)* `ALLOWED_USER_IDS` — friends' Telegram IDs (comma-separated, normal non-admin access)
+   - Toggle **Notebook access** ON for each secret you add.
+3. Optional: to save models permanently in **Google Drive** (avoids re-downloading), tap the **📁 Files** icon on the left → **Mount Drive** *before* running Cell 2 (especially helpful on mobile!).
 4. Click **▷ Run all** and keep this tab open while using the bot.
 
 When you finish: *Runtime → Disconnect and delete runtime* so you stop using compute units.
 """),
     code("""
-# 1. Verify GPU and Colab Secrets
+# 1. Verify GPU/CPU and Colab Secrets
 import json, subprocess, urllib.error, urllib.request
 from google.colab import userdata
 
@@ -85,15 +86,15 @@ try:
         info = json.loads(resp.read().decode("utf-8"))
         if not info.get("ok"):
             raise RuntimeError("Telegram rejected TELEGRAM_BOT_TOKEN. Re-copy the full token from @BotFather.")
-        BOT_USERNAME = "@" + str(info["result"].get("username", "unknown"))
+        BOT_USERNAME = "@" + str((info.get("result") or {}).get("username", "unknown"))
         print("Telegram bot OK:", BOT_USERNAME)
 except urllib.error.HTTPError as exc:
     raise RuntimeError(
         f"Telegram rejected TELEGRAM_BOT_TOKEN (HTTP {exc.code}). "
         "Open @BotFather → /token → pick your bot → paste the FULL token into 🔑 Secrets."
     ) from None
-except (urllib.error.URLError, TimeoutError) as exc:
-    print(f"WARNING: Could not reach api.telegram.org ({exc}); continuing anyway.")
+except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+    print(f"WARNING: Could not verify token with api.telegram.org ({exc}); continuing anyway.")
 
 admins = _get_secret("ADMIN_USER_IDS")
 admin_parts = [p.strip() for p in admins.replace(";", ",").split(",") if p.strip()]
@@ -105,7 +106,7 @@ print("Secrets OK.")
     code("""
 # 2. Configuration, Storage & Open-Source Model Selection
 # USE_DRIVE = True saves models & settings to Google Drive (faster future starts).
-# If the Drive popup is blocked or fails, it automatically falls back to temporary Colab storage.
+# Tip on mobile: tap 📁 Files (left sidebar) → Mount Drive BEFORE running this cell!
 REPO_URL = "https://github.com/KaHoWong1118/tg-project-yellow-colab.git"
 COMFY_TAG = "v0.50.0"
 
@@ -178,11 +179,10 @@ c_url = CUSTOM_CKPT_URL.strip()
 if bool(c_name) != bool(c_url):
     print("WARNING: Fill BOTH CUSTOM_CKPT_NAME and CUSTOM_CKPT_URL to download a custom model (ignoring).")
 elif c_name and c_url:
+    if not c_url.lower().startswith(("http://", "https://")):
+        raise RuntimeError("CUSTOM_CKPT_URL must start with http:// or https://")
     base = os.path.basename(c_name)
-    if base.lower().endswith(".safetensors"):
-        stem = base[:-12]
-    else:
-        stem = base
+    stem = base[:-12] if base.lower().endswith(".safetensors") else base
     safe_stem = re.sub(r"[^A-Za-z0-9._-]", "_", stem).strip("._-")
     if not safe_stem:
         raise RuntimeError(f"CUSTOM_CKPT_NAME {c_name!r} is not a valid filename.")
@@ -199,16 +199,40 @@ SUBDIRS = ("models/checkpoints", "models/loras", "models/upscale_models", "data"
 
 BASE_DIR = LOCAL_BASE
 if USE_DRIVE:
-    try:
-        from google.colab import drive
-        drive.mount("/content/drive")
-        for sub in SUBDIRS:
-            os.makedirs(f"{DRIVE_BASE}/{sub}", exist_ok=True)
-        BASE_DIR = DRIVE_BASE
-        print("Google Drive mounted.")
-    except Exception as exc:
-        print(f"Google Drive unavailable ({exc}); falling back to temporary Colab storage.")
-        BASE_DIR = LOCAL_BASE
+    if os.path.ismount("/content/drive") and os.path.isdir("/content/drive/MyDrive"):
+        try:
+            for sub in SUBDIRS:
+                os.makedirs(f"{DRIVE_BASE}/{sub}", exist_ok=True)
+            BASE_DIR = DRIVE_BASE
+            print("Google Drive already mounted — reusing /content/drive/MyDrive.")
+        except Exception as exc:
+            print(f"Google Drive directory error ({exc}); falling back to temporary Colab storage.")
+            BASE_DIR = LOCAL_BASE
+    else:
+        try:
+            from google.colab import drive
+            try:
+                drive.mount("/content/drive")
+            except Exception as first_exc:
+                if os.path.ismount("/content/drive") and not os.path.isdir("/content/drive/MyDrive"):
+                    print(f"Drive mount looks stale ({first_exc}); retrying with force_remount=True...")
+                    drive.mount("/content/drive", force_remount=True)
+                else:
+                    raise
+            for sub in SUBDIRS:
+                os.makedirs(f"{DRIVE_BASE}/{sub}", exist_ok=True)
+            BASE_DIR = DRIVE_BASE
+            print("Google Drive mounted.")
+        except Exception as exc:
+            print(f"Google Drive unavailable ({exc}); falling back to temporary Colab storage.")
+            if "credential propagation" in str(exc).lower():
+                print(
+                    "How to fix 'credential propagation was unsuccessful':\\n"
+                    "  1. Use normal (non-private) Chrome, signed into only ONE Google account.\\n"
+                    "  2. Allow popups & third-party cookies for colab.research.google.com.\\n"
+                    "  3. Or tap 📁 Files (left sidebar) → Mount Drive button, then re-run Cell 2."
+                )
+            BASE_DIR = LOCAL_BASE
 
 for sub in SUBDIRS:
     os.makedirs(f"{BASE_DIR}/{sub}", exist_ok=True)
@@ -218,13 +242,19 @@ if not selected:
     raise RuntimeError("Select at least one model in Cell 2.")
 
 total_gb = sum(min_b for _, min_b in selected) / 1e9
-free_gb = shutil.disk_usage(BASE_DIR).free / (1024 ** 3)
-print(f"Storage ready: {BASE_DIR} ({free_gb:.1f} GB free)")
+try:
+    free_gb = shutil.disk_usage(BASE_DIR).free / (1024 ** 3)
+    print(f"Storage ready: {BASE_DIR} ({free_gb:.1f} GB free)")
+except OSError as exc:
+    print(f"Storage ready: {BASE_DIR} (could not read free space: {exc})")
 print(f"Selected models ({len(selected)}, ~{total_gb:.1f} GB total): {', '.join(n for n, _ in selected)}")
 """),
     code("""
-# 3. Clone ComfyUI (pinned tag) + this repo, and install dependencies
+# 3. Clone ComfyUI (pinned tag) + this repo, and install ALL dependencies
 import os, shutil, subprocess, sys
+
+repo_url = globals().get("REPO_URL", "https://github.com/KaHoWong1118/tg-project-yellow-colab.git")
+comfy_tag = globals().get("COMFY_TAG", "v0.50.0")
 
 def run_cmd(cmd):
     print(">>", " ".join(cmd))
@@ -233,18 +263,30 @@ def run_cmd(cmd):
 if not os.path.isdir("/content/ComfyUI/.git"):
     if os.path.exists("/content/ComfyUI"):
         shutil.rmtree("/content/ComfyUI")
-    run_cmd(["git", "clone", "--depth", "1", "--branch", COMFY_TAG, "https://github.com/comfyanonymous/ComfyUI.git", "/content/ComfyUI"])
-    run_cmd([sys.executable, "-m", "pip", "install", "-q", "-r", "/content/ComfyUI/requirements.txt"])
+    run_cmd(["git", "clone", "--depth", "1", "--branch", comfy_tag, "https://github.com/comfyanonymous/ComfyUI.git", "/content/ComfyUI"])
 else:
-    print("ComfyUI already installed at /content/ComfyUI.")
+    print("ComfyUI repo already present at /content/ComfyUI.")
+
+# Always ensure ComfyUI requirements (including comfy-aimdo) are installed.
+run_cmd([sys.executable, "-m", "pip", "install", "-q", "-r", "/content/ComfyUI/requirements.txt"])
 
 if os.path.exists("/content/bot_repo"):
     shutil.rmtree("/content/bot_repo")
-run_cmd(["git", "clone", "--depth", "1", REPO_URL, "/content/bot_repo"])
-run_cmd([sys.executable, "-m", "pip", "install", "-q", "/content/bot_repo"])
+run_cmd(["git", "clone", "--depth", "1", repo_url, "/content/bot_repo"])
+run_cmd([sys.executable, "-m", "pip", "install", "-q", "--upgrade", "/content/bot_repo"])
 
-# Verify imports right away so any packaging issue fails fast.
-run_cmd([sys.executable, "-c", "import yellowbot, telegram, httpx, cv2, PIL; print('Imports OK')"])
+# Verify BOTH ComfyUI and bot imports right away so any missing package fails loudly here.
+check_code = (
+    "import comfy_aimdo.control, torch, yellowbot, telegram, httpx, cv2, PIL; "
+    "print('All imports OK')"
+)
+try:
+    run_cmd([sys.executable, "-c", check_code])
+except subprocess.CalledProcessError:
+    print("Missing dependency detected — retrying ComfyUI requirements install with full output...")
+    run_cmd([sys.executable, "-m", "pip", "install", "-r", "/content/ComfyUI/requirements.txt"])
+    run_cmd([sys.executable, "-c", check_code])
+
 print("Install complete.")
 """),
     code("""
@@ -253,20 +295,29 @@ import os, shutil, subprocess
 
 HEADROOM_BYTES = 2_000_000_000  # Keep at least 2 GB free after each download
 
+if "MODEL_CATALOG" not in globals() or "BASE_DIR" not in globals():
+    raise RuntimeError("Run Cell 2 first before running Cell 4.")
+
 def ensure_file(path, url, min_bytes):
     if os.path.exists(path) and os.path.getsize(path) >= min_bytes:
         print(f"Already present: {os.path.basename(path)} ({os.path.getsize(path) / 1e9:.2f} GB)")
         return True
-    free_bytes = shutil.disk_usage(os.path.dirname(path)).free
-    if free_bytes < min_bytes + HEADROOM_BYTES:
-        print(
-            f"SKIPPED {os.path.basename(path)}: not enough free space "
-            f"({free_bytes / 1e9:.1f} GB free, need {(min_bytes + HEADROOM_BYTES) / 1e9:.1f} GB)."
-        )
-        return False
+    try:
+        free_bytes = shutil.disk_usage(os.path.dirname(path)).free
+        if free_bytes < min_bytes + HEADROOM_BYTES:
+            print(
+                f"SKIPPED {os.path.basename(path)}: not enough free space "
+                f"({free_bytes / 1e9:.1f} GB free, need {(min_bytes + HEADROOM_BYTES) / 1e9:.1f} GB)."
+            )
+            return False
+    except OSError:
+        pass
     part = f"{path}.part"
     if os.path.exists(part):
-        os.remove(part)
+        try:
+            os.remove(part)
+        except OSError:
+            pass
     print(f"Downloading {os.path.basename(path)} ...")
     try:
         subprocess.run(
@@ -278,7 +329,10 @@ def ensure_file(path, url, min_bytes):
         os.replace(part, path)
     except Exception as exc:
         if os.path.exists(part):
-            os.remove(part)
+            try:
+                os.remove(part)
+            except OSError:
+                pass
         print(f"WARNING: Failed to download {os.path.basename(path)} ({exc}). Continuing with other models.")
         return False
     print(f"Saved: {os.path.basename(path)} ({os.path.getsize(path) / 1e9:.2f} GB)")
@@ -301,7 +355,8 @@ elif CKPT_NAME not in downloaded_ckpts:
     CKPT_NAME = downloaded_ckpts[0]
     print(f"Default checkpoint set to: {CKPT_NAME}")
 
-ensure_file(f"{BASE_DIR}/models/upscale_models/{UPSCALE_NAME}", UPSCALE_URL, UPSCALE_MIN_BYTES)
+if not ensure_file(f"{BASE_DIR}/models/upscale_models/{UPSCALE_NAME}", UPSCALE_URL, UPSCALE_MIN_BYTES):
+    print(f"WARNING: Upscaler {UPSCALE_NAME} was not downloaded; the Upscale button won't work until it's present.")
 
 os.makedirs("/content/ComfyUI/models", exist_ok=True)
 for folder in ("checkpoints", "loras", "upscale_models"):
@@ -314,12 +369,27 @@ for folder in ("checkpoints", "loras", "upscale_models"):
         os.remove(target)
     os.symlink(f"{BASE_DIR}/models/{folder}", target)
 
-print("Ready checkpoints:", os.listdir("/content/ComfyUI/models/checkpoints"))
-print("Ready upscalers:", os.listdir("/content/ComfyUI/models/upscale_models"))
+try:
+    print("Ready checkpoints:", os.listdir("/content/ComfyUI/models/checkpoints"))
+    print("Ready upscalers:", os.listdir("/content/ComfyUI/models/upscale_models"))
+except OSError as exc:
+    print(f"WARNING: Could not list linked model folders ({exc}).")
 """),
     code("""
 # 5. Start ComfyUI headless on localhost:8188 and wait for health check
-import subprocess, sys, time, urllib.request
+import os, subprocess, sys, time, urllib.request
+
+if not os.path.isfile("/content/ComfyUI/main.py"):
+    raise RuntimeError("ComfyUI is not installed yet. Run Cell 3 first.")
+
+# Auto-repair missing ComfyUI dependencies (e.g. comfy_aimdo) before launching.
+dep_check = subprocess.run(
+    [sys.executable, "-c", "import comfy_aimdo.control"],
+    capture_output=True, text=True,
+)
+if dep_check.returncode != 0:
+    print("Missing ComfyUI dependency (comfy_aimdo) — installing /content/ComfyUI/requirements.txt...")
+    subprocess.run([sys.executable, "-m", "pip", "install", "-r", "/content/ComfyUI/requirements.txt"], check=True)
 
 def comfy_healthy():
     try:
@@ -352,50 +422,73 @@ else:
             stdout=comfy_log,
             stderr=subprocess.STDOUT,
         )
-    for i in range(wait_secs):
-        if comfy_healthy():
-            print(f"ComfyUI is ready ({i+1}s).")
-            break
-        if comfy.poll() is not None:
-            print("ComfyUI exited early! Last 40 log lines:")
+    try:
+        for i in range(wait_secs):
+            if comfy_healthy():
+                print(f"ComfyUI is ready ({i+1}s).")
+                break
+            if comfy.poll() is not None:
+                print("ComfyUI exited early! Last 40 log lines:")
+                with open("/content/comfyui.log", "r", errors="replace") as f:
+                    print("".join(f.readlines()[-40:]))
+                raise RuntimeError("ComfyUI failed to start.")
+            time.sleep(1)
+        else:
+            comfy.terminate()
+            try:
+                comfy.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                comfy.kill()
+                comfy.wait()
             with open("/content/comfyui.log", "r", errors="replace") as f:
                 print("".join(f.readlines()[-40:]))
-            raise RuntimeError("ComfyUI failed to start.")
-        time.sleep(1)
-    else:
+            raise RuntimeError(f"ComfyUI did not become healthy within {wait_secs}s.")
+    except KeyboardInterrupt:
         comfy.terminate()
         try:
             comfy.wait(timeout=5)
         except subprocess.TimeoutExpired:
             comfy.kill()
             comfy.wait()
-        with open("/content/comfyui.log", "r", errors="replace") as f:
-            print("".join(f.readlines()[-40:]))
-        raise RuntimeError(f"ComfyUI did not become healthy within {wait_secs}s.")
+        raise
 """),
     code("""
 # 6. Launch the Telegram bot (press ■ to stop cleanly)
 import os, subprocess, sys
 from google.colab import userdata
 
+def _get_secret_safe(name, required=False):
+    try:
+        val = (userdata.get(name) or "").strip()
+    except Exception:
+        if required:
+            raise RuntimeError(f"Missing Colab Secret {name!r}. Check the 🔑 Secrets panel.") from None
+        return ""
+    if required and not val:
+        raise RuntimeError(f"Colab Secret {name!r} is empty. Check the 🔑 Secrets panel.")
+    return val
+
 bot_handle = globals().get("BOT_USERNAME", "your bot")
+base_dir = globals().get("BASE_DIR", "/content/tg-project-yellow")
+ckpt_name = globals().get("CKPT_NAME", "sd_xl_base_1.0.safetensors")
+upscale_name = globals().get("UPSCALE_NAME", "RealESRGAN_x4plus.pth")
+default_mode = globals().get("DEFAULT_MODE", "adult")
+use_cpu = globals().get("USE_CPU", False)
+
 env = os.environ.copy()
-raw_token = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
+raw_token = _get_secret_safe("TELEGRAM_BOT_TOKEN", required=True)
 token_lines = [ln.strip() for ln in raw_token.replace("\\r", "\\n").splitlines() if ln.strip()]
 env["TELEGRAM_BOT_TOKEN"] = token_lines[0] if token_lines else ""
-env["ADMIN_USER_IDS"] = (userdata.get("ADMIN_USER_IDS") or "").strip()
-try:
-    env["ALLOWED_USER_IDS"] = (userdata.get("ALLOWED_USER_IDS") or "").strip()
-except Exception:
-    env["ALLOWED_USER_IDS"] = ""
+admins_raw = _get_secret_safe("ADMIN_USER_IDS", required=True)
+env["ADMIN_USER_IDS"] = ",".join(p.strip() for p in admins_raw.replace(";", ",").split(",") if p.strip())
+env["ALLOWED_USER_IDS"] = _get_secret_safe("ALLOWED_USER_IDS", required=False)
 env["COMFY_URL"] = "http://127.0.0.1:8188"
-env["DATA_DIR"] = f"{BASE_DIR}/data"
-env["LOG_DIR"] = f"{BASE_DIR}/logs"
-env["OUTPUT_DIR"] = f"{BASE_DIR}/outputs"
-env["DEFAULT_CHECKPOINT"] = CKPT_NAME
-env["UPSCALE_MODEL"] = UPSCALE_NAME
-env["DEFAULT_MODE"] = DEFAULT_MODE
-use_cpu = globals().get("USE_CPU", False)
+env["DATA_DIR"] = f"{base_dir}/data"
+env["LOG_DIR"] = f"{base_dir}/logs"
+env["OUTPUT_DIR"] = f"{base_dir}/outputs"
+env["DEFAULT_CHECKPOINT"] = ckpt_name
+env["UPSCALE_MODEL"] = upscale_name
+env["DEFAULT_MODE"] = default_mode
 env["BASE_RESOLUTION"] = "512" if use_cpu else "1024"
 env["JOB_TIMEOUT"] = "1800" if use_cpu else "900"
 env["PYTHONUNBUFFERED"] = "1"
