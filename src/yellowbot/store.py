@@ -89,6 +89,7 @@ class Store:
         data_dir: Path,
         admin_ids: frozenset[int],
         default_mode: str = "adult",
+        pre_allowed_ids: frozenset[int] = frozenset(),
     ) -> None:
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -118,11 +119,15 @@ class Store:
                 added_at=_safe_float(rec.get("added_at"), 0.0),
                 note=str(rec.get("note") or ""),
             )
-        # Ensure configured admins are always present in the allowlist.
+        # Ensure configured admins and pre-allowed users are always present.
         changed = False
         for aid in self.admin_ids:
             if aid not in self._users:
                 self._users[aid] = UserRecord(user_id=aid, added_by=aid, note="admin")
+                changed = True
+        for uid in pre_allowed_ids:
+            if uid not in self._users:
+                self._users[uid] = UserRecord(user_id=uid, added_by=None, note="env allowlist")
                 changed = True
         if changed:
             self._save_users()

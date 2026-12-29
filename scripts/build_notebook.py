@@ -384,6 +384,10 @@ raw_token = (userdata.get("TELEGRAM_BOT_TOKEN") or "").strip()
 token_lines = [ln.strip() for ln in raw_token.replace("\\r", "\\n").splitlines() if ln.strip()]
 env["TELEGRAM_BOT_TOKEN"] = token_lines[0] if token_lines else ""
 env["ADMIN_USER_IDS"] = (userdata.get("ADMIN_USER_IDS") or "").strip()
+try:
+    env["ALLOWED_USER_IDS"] = (userdata.get("ALLOWED_USER_IDS") or "").strip()
+except Exception:
+    env["ALLOWED_USER_IDS"] = ""
 env["COMFY_URL"] = "http://127.0.0.1:8188"
 env["DATA_DIR"] = f"{BASE_DIR}/data"
 env["LOG_DIR"] = f"{BASE_DIR}/logs"

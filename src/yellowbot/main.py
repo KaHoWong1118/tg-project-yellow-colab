@@ -312,7 +312,12 @@ def build_application(
     nsfw_checker=None,
 ) -> Application:
     config.ensure_dirs()
-    store = Store(config.data_dir, config.admin_ids, default_mode=config.default_mode)
+    store = Store(
+        config.data_dir,
+        config.admin_ids,
+        default_mode=config.default_mode,
+        pre_allowed_ids=config.allowed_ids,
+    )
     ctx = BotContext(
         config=config,
         store=store,

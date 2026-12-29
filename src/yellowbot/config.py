@@ -63,6 +63,7 @@ def _float(env: Mapping[str, str], key: str, default: float, lo: float, hi: floa
 class Config:
     token: str
     admin_ids: frozenset[int]
+    allowed_ids: frozenset[int] = frozenset()
     comfy_url: str = "http://127.0.0.1:8188"
     data_dir: Path = Path("./data")
     log_dir: Path = Path("./logs")
@@ -105,6 +106,7 @@ class Config:
                 "ADMIN_USER_IDS is empty. Put your Telegram user ID there "
                 "(message @getmyid_bot or @RawDataBot on Telegram to find it)."
             )
+        allowed = parse_id_list(env.get("ALLOWED_USER_IDS"))
         mode = (env.get("DEFAULT_MODE") or "adult").strip().lower()
         if mode not in MODES:
             raise ConfigError(f"DEFAULT_MODE must be one of {MODES}, got {mode!r}")
@@ -117,6 +119,7 @@ class Config:
         return cls(
             token=token,
             admin_ids=admins,
+            allowed_ids=allowed,
             comfy_url=(env.get("COMFY_URL") or cls.comfy_url).rstrip("/"),
             data_dir=Path(env.get("DATA_DIR") or cls.data_dir),
             log_dir=Path(env.get("LOG_DIR") or cls.log_dir),

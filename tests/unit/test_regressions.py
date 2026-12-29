@@ -282,3 +282,19 @@ async def test_create_command_required_and_strips_prefix(tmp_path):
     assert job.prompt == "a calm lake"
     assert "blurry" in job.negative and "text" in job.negative
     ctx.queue.mark_done()
+
+
+def test_allowed_user_ids_env_preseeds_non_admin(tmp_path):
+    cfg = Config.from_env(
+        {
+            "TELEGRAM_BOT_TOKEN": "123:abc",
+            "ADMIN_USER_IDS": "1",
+            "ALLOWED_USER_IDS": "2, 3",
+            "DATA_DIR": str(tmp_path / "data"),
+        }
+    )
+    store = Store(cfg.data_dir, cfg.admin_ids, pre_allowed_ids=cfg.allowed_ids)
+    assert store.is_admin(1) and store.is_allowed(1)
+    assert store.is_allowed(2) and not store.is_admin(2)
+    assert store.is_allowed(3) and not store.is_admin(3)
+    assert not store.is_allowed(999)
