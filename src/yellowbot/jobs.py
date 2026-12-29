@@ -37,6 +37,7 @@ class Job:
     created_at: float = field(default_factory=time.monotonic)
     cancelled: bool = False
     face_downgraded: bool = False
+    compare_label: str | None = None
 
 
 class ResultCache:
@@ -93,21 +94,28 @@ class JobQueue:
         self._active: Job | None = None
         self._last_submit: dict[int, float] = {}
 
-    def submit(self, job: Job, *, bypass_cooldown: bool = False) -> int:
+    def submit(
+        self,
+        job: Job,
+        *,
+        bypass_cooldown: bool = False,
+        bypass_user_limit: bool = False,
+    ) -> int:
         now = time.monotonic()
         if not bypass_cooldown and self.cooldown_seconds > 0:
             last = self._last_submit.get(job.user_id)
             if last is not None and now - last < self.cooldown_seconds:
                 raise CooldownError(self.cooldown_seconds - (now - last))
 
-        user_pending = sum(
-            1 for j in self._pending if j.user_id == job.user_id and not j.cancelled
-        )
-        if user_pending >= self.max_pending_per_user:
-            raise UserLimitError(
-                f"You already have {user_pending} pending job(s). "
-                "Wait for one to finish or use /cancel."
+        if not bypass_user_limit:
+            user_pending = sum(
+                1 for j in self._pending if j.user_id == job.user_id and not j.cancelled
             )
+            if user_pending >= self.max_pending_per_user:
+                raise UserLimitError(
+                    f"You already have {user_pending} pending job(s). "
+                    "Wait for one to finish or use /cancel."
+                )
 
         if self.pending_count >= self.max_size:
             raise QueueFullError("The queue is full. Please try again in a moment.")

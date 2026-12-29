@@ -28,25 +28,40 @@ flowchart LR
 
 ## Features
 
-- **Text → Image** (`txt2img`) and **Image → Image** (`img2img` — send a photo with a caption).
+- **Text → Image** (`/create <description>`), **Model Comparison** (`/compare <description>` — same prompt & seed across up to 4 installed models), and **Image → Image** (send a photo with a caption).
+- **Smart per-model profiles:** Automatically uses recommended resolution, steps, and CFG per checkpoint (e.g., 512px for SD 1.5, 4 steps / CFG 1.0 for SDXL Turbo, 1024px for SDXL).
 - **Batch generation** (`--n 1..4`) sent back as a Telegram album.
 - **Per-request flags** overriding saved **`/settings`** defaults.
 - **Inline result buttons:** `Regenerate` · `Variation` · `Upscale` (Real-ESRGAN x4, sent uncompressed as a file).
-- **Model & LoRA switching:** `/model` and `/lora` list everything placed in your Drive folders.
+- **Model & LoRA switching:** `/model` and `/lora` list everything downloaded or placed in your Drive folders.
 - **Admin controls:** `/allow`, `/revoke`, `/users`, `/mode adult|sfw`, `/stop`, plus online/offline/error alerts.
-- **Resilience:** Notebook startup checks (GPU, secrets, Telegram token check, Drive free space, model completeness, ComfyUI health), cooldowns, per-user queue limits, `/cancel`, friendly OOM/timeout/mismatch errors, and rotating logs.
+- **Resilience:** Notebook startup checks (GPU, secrets, Telegram token check, disk free space before each model download, model completeness, ComfyUI health), cooldowns, per-user queue limits, `/cancel`, friendly OOM/timeout/mismatch errors, and rotating logs.
+
+## Supported Open-Source Models (Selectable in Colab Cell 2)
+
+| Checkbox | Checkpoint | Default | Size | Recommended Profile |
+|---|---|---|---|---|
+| `DOWNLOAD_SDXL_BASE` | SDXL Base 1.0 | ✅ | ~6.9 GB | 1024px · 25 steps · CFG 7.0 |
+| `DOWNLOAD_SD15` | SD 1.5 (FP16) | ✅ | ~2.1 GB | 512px · 25 steps · CFG 7.5 |
+| `DOWNLOAD_REALVISXL` | RealVisXL V5 (FP16) | ✅ | ~6.9 GB | 1024px · 28 steps · CFG 5.5 |
+| `DOWNLOAD_JUGGERNAUT_XL` | Juggernaut XL v9 | ✅ | ~7.1 GB | 1024px · 28 steps · CFG 6.0 |
+| `DOWNLOAD_SDXL_TURBO` | SDXL Turbo (FP16) | ☐ | ~6.9 GB | 512px · 4 steps · CFG 1.0 |
+| `DOWNLOAD_ANIMAGINE_XL` | Animagine XL 3.1 | ☐ | ~6.9 GB | 1024px · 28 steps · CFG 7.0 |
+| `DOWNLOAD_PONY_XL` | Pony Diffusion V6 XL | ☐ | ~6.9 GB | 1024px · 28 steps · CFG 7.0 |
+| `CUSTOM_CKPT_URL` | Any direct `.safetensors` | ☐ | varies | fallback defaults |
 
 ## Inline Flags
 
 ```text
 /create a misty mountain lake at sunrise --ar 16:9 --steps 30 --cfg 7 --seed 42 --n 2 --no "blurry, text" --strength 0.6 --model sdxl --lora detail:0.7
+/compare a glass teapot on a wooden desk, morning sun --ar 16:9
 ```
 
 | Flag | Values | Default |
 |---|---|---|
 | `--ar` | `1:1`, `4:3`, `3:4`, `16:9`, `9:16`, `3:2`, `2:3`, `21:9` | `1:1` |
-| `--steps` | `1`–`60` | `25` |
-| `--cfg` | `1`–`20` | `7.0` |
+| `--steps` | `1`–`60` | model profile |
+| `--cfg` | `1`–`20` | model profile |
 | `--seed` | `0`–`4294967295` | random |
 | `--n` | `1`–`4` | `1` |
 | `--no` | negative prompt text | `""` |
@@ -59,16 +74,17 @@ flowchart LR
 | User | Admin only |
 |---|---|
 | `/create <description>` — generate an image | `/allow <id> [note]` — add a user |
-| `/start` — rules & one-time acceptance | `/revoke <id>` — remove a user |
-| `/help` — usage guide | `/users` — list allowlist & rule status |
-| `/id` — show your Telegram user ID | `/mode adult\|sfw` — switch global mode |
-| `/settings` — default options menu | `/stop` — shut down cleanly |
+| `/compare <description>` — compare up to 4 installed models | `/revoke <id>` — remove a user |
+| `/start` — rules & one-time acceptance | `/users` — list allowlist & rule status |
+| `/help` — usage guide | `/mode adult\|sfw` — switch global mode |
+| `/id` — show your Telegram user ID | `/stop` — shut down cleanly |
+| `/settings` — default options menu | |
 | `/model` — choose default checkpoint | |
 | `/lora` — choose or clear default LoRA | |
 | `/status` — ComfyUI health, mode, queue | |
 | `/cancel` — cancel your pending jobs | |
 
-*(Plain text messages without `/create` are ignored so normal chat messages won't trigger generations.)*
+*(Plain text messages without `/create` or `/compare` are ignored so normal chat messages won't trigger generations.)*
 
 ## Quick Start (Google Colab)
 
@@ -123,7 +139,7 @@ tg-project-yellow-colab/
 │   ├── flags.py             # Inline flag parser & aspect ratios
 │   ├── jobs.py              # Queue, limits, cancellation, LRU cache
 │   ├── context.py           # Shared context & keyboards
-│   ├── comfy/               # client.py, workflows.py, models.py
+│   ├── comfy/               # client.py, workflows.py, models.py, model_profiles.py
 │   ├── safety/              # prompt_filter.py, face_check.py, nsfw_check.py
 │   │   └── assets/face_detection_yunet_2023mar.onnx
 │   └── handlers/            # commands.py, prompts.py, buttons.py, admin.py

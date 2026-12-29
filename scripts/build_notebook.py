@@ -27,7 +27,7 @@ cells = [
     md("""
 # tg-project-yellow-colab
 
-Runs **Telegram → ComfyUI (SDXL) → Telegram** on a Google Colab GPU.
+Runs **Telegram → ComfyUI (multi-model SDXL / SD 1.5) → Telegram** on a Google Colab GPU.
 
 ### Before you click *Run all*
 1. *Runtime → Change runtime type →* **T4 GPU** (or **L4**).
@@ -35,7 +35,8 @@ Runs **Telegram → ComfyUI (SDXL) → Telegram** on a Google Colab GPU.
    - `TELEGRAM_BOT_TOKEN` — token from [@BotFather](https://t.me/BotFather)
    - `ADMIN_USER_IDS` — your Telegram user ID (message `@getmyid_bot` or `@RawDataBot` to find it)
    - Toggle **Notebook access** ON for both.
-3. Click **▷ Run all** and keep this tab open while using the bot.
+3. Optional: tick extra models in **Cell 2** to compare them with `/compare <description>` in Telegram.
+4. Click **▷ Run all** and keep this tab open while using the bot.
 
 When you finish: *Runtime → Disconnect and delete runtime* so you stop using compute units.
 """),
@@ -93,27 +94,97 @@ if not admin_parts or not all(p.isdigit() and int(p) > 0 for p in admin_parts):
 print("Secrets OK.")
 """),
     code("""
-# 2. Configuration & Storage
+# 2. Configuration, Storage & Open-Source Model Selection
 # USE_DRIVE = True saves models & settings to Google Drive (faster future starts).
 # If the Drive popup is blocked or fails, it automatically falls back to temporary Colab storage.
 REPO_URL = "https://github.com/KaHoWong1118/tg-project-yellow-colab.git"
 COMFY_TAG = "v0.50.0"
 
-USE_DRIVE = True
+USE_DRIVE = True  #@param {type:"boolean"}
 LOCAL_BASE = "/content/tg-project-yellow"
 DRIVE_BASE = "/content/drive/MyDrive/tg-project-yellow"
 
-CKPT_NAME = "sd_xl_base_1.0.safetensors"
-CKPT_URL = "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors"
-CKPT_MIN_BYTES = 6_000_000_000
+# Choose which open-source text-to-image models to download for comparison (all fit T4 16 GB):
+DOWNLOAD_SDXL_BASE = True       #@param {type:"boolean"}
+DOWNLOAD_SD15 = True            #@param {type:"boolean"}
+DOWNLOAD_REALVISXL = True       #@param {type:"boolean"}
+DOWNLOAD_JUGGERNAUT_XL = True   #@param {type:"boolean"}
+DOWNLOAD_SDXL_TURBO = False     #@param {type:"boolean"}
+DOWNLOAD_ANIMAGINE_XL = False   #@param {type:"boolean"}
+DOWNLOAD_PONY_XL = False        #@param {type:"boolean"}
 
+# Optional: add any custom direct .safetensors download URL below
+CUSTOM_CKPT_NAME = ""           #@param {type:"string"}
+CUSTOM_CKPT_URL = ""            #@param {type:"string"}
+
+MODEL_CATALOG = [
+    (
+        DOWNLOAD_SDXL_BASE,
+        "sd_xl_base_1.0.safetensors",
+        "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_SD15,
+        "v1-5-pruned-emaonly-fp16.safetensors",
+        "https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive/resolve/main/v1-5-pruned-emaonly-fp16.safetensors",
+        2_100_000_000,
+    ),
+    (
+        DOWNLOAD_REALVISXL,
+        "RealVisXL_V5.0_fp16.safetensors",
+        "https://huggingface.co/SG161222/RealVisXL_V5.0/resolve/main/RealVisXL_V5.0_fp16.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_JUGGERNAUT_XL,
+        "Juggernaut-XL_v9_RunDiffusionPhoto_v2.safetensors",
+        "https://huggingface.co/RunDiffusion/Juggernaut-XL-v9/resolve/main/Juggernaut-XL_v9_RunDiffusionPhoto_v2.safetensors",
+        7_000_000_000,
+    ),
+    (
+        DOWNLOAD_SDXL_TURBO,
+        "sd_xl_turbo_1.0_fp16.safetensors",
+        "https://huggingface.co/stabilityai/sdxl-turbo/resolve/main/sd_xl_turbo_1.0_fp16.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_ANIMAGINE_XL,
+        "animagine-xl-3.1.safetensors",
+        "https://huggingface.co/cagliostrolab/animagine-xl-3.1/resolve/main/animagine-xl-3.1.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_PONY_XL,
+        "ponyDiffusionV6XL_v6StartWithThisOne.safetensors",
+        "https://huggingface.co/LyliaEngine/Pony_Diffusion_V6_XL/resolve/main/ponyDiffusionV6XL_v6StartWithThisOne.safetensors",
+        6_800_000_000,
+    ),
+]
+
+import os, re, shutil
+
+c_name = CUSTOM_CKPT_NAME.strip()
+c_url = CUSTOM_CKPT_URL.strip()
+if bool(c_name) != bool(c_url):
+    print("WARNING: Fill BOTH CUSTOM_CKPT_NAME and CUSTOM_CKPT_URL to download a custom model (ignoring).")
+elif c_name and c_url:
+    base = os.path.basename(c_name)
+    if base.lower().endswith(".safetensors"):
+        stem = base[:-12]
+    else:
+        stem = base
+    safe_stem = re.sub(r"[^A-Za-z0-9._-]", "_", stem).strip("._-")
+    if not safe_stem:
+        raise RuntimeError(f"CUSTOM_CKPT_NAME {c_name!r} is not a valid filename.")
+    MODEL_CATALOG.append((True, f"{safe_stem}.safetensors", c_url, 500_000_000))
+
+CKPT_NAME = "sd_xl_base_1.0.safetensors"
 UPSCALE_NAME = "RealESRGAN_x4plus.pth"
 UPSCALE_URL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth"
 UPSCALE_MIN_BYTES = 50_000_000
 
 DEFAULT_MODE = "adult"  # "adult" or "sfw" (minors + face check always stay on)
-
-import os, shutil
 
 SUBDIRS = ("models/checkpoints", "models/loras", "models/upscale_models", "data", "logs", "outputs")
 
@@ -133,10 +204,14 @@ if USE_DRIVE:
 for sub in SUBDIRS:
     os.makedirs(f"{BASE_DIR}/{sub}", exist_ok=True)
 
+selected = [(name, min_b) for enabled, name, _, min_b in MODEL_CATALOG if enabled]
+if not selected:
+    raise RuntimeError("Select at least one model in Cell 2.")
+
+total_gb = sum(min_b for _, min_b in selected) / 1e9
 free_gb = shutil.disk_usage(BASE_DIR).free / (1024 ** 3)
 print(f"Storage ready: {BASE_DIR} ({free_gb:.1f} GB free)")
-if free_gb < 10:
-    print("WARNING: Less than 10 GB free. SDXL base needs ~7 GB.")
+print(f"Selected models ({len(selected)}, ~{total_gb:.1f} GB total): {', '.join(n for n, _ in selected)}")
 """),
     code("""
 # 3. Clone ComfyUI (pinned tag) + this repo, and install dependencies
@@ -164,13 +239,22 @@ run_cmd([sys.executable, "-c", "import yellowbot, telegram, httpx, cv2, PIL; pri
 print("Install complete.")
 """),
     code("""
-# 4. Download default models (skipped if already present) and link into ComfyUI
+# 4. Download selected models (skipped if already present) and link into ComfyUI
 import os, shutil, subprocess
+
+HEADROOM_BYTES = 2_000_000_000  # Keep at least 2 GB free after each download
 
 def ensure_file(path, url, min_bytes):
     if os.path.exists(path) and os.path.getsize(path) >= min_bytes:
-        print(f"Already present: {path} ({os.path.getsize(path) / 1e6:.0f} MB)")
-        return
+        print(f"Already present: {os.path.basename(path)} ({os.path.getsize(path) / 1e9:.2f} GB)")
+        return True
+    free_bytes = shutil.disk_usage(os.path.dirname(path)).free
+    if free_bytes < min_bytes + HEADROOM_BYTES:
+        print(
+            f"SKIPPED {os.path.basename(path)}: not enough free space "
+            f"({free_bytes / 1e9:.1f} GB free, need {(min_bytes + HEADROOM_BYTES) / 1e9:.1f} GB)."
+        )
+        return False
     part = f"{path}.part"
     if os.path.exists(part):
         os.remove(part)
@@ -183,13 +267,28 @@ def ensure_file(path, url, min_bytes):
         if not os.path.exists(part) or os.path.getsize(part) < min_bytes:
             raise RuntimeError(f"Download incomplete for {url}")
         os.replace(part, path)
-    except Exception:
+    except Exception as exc:
         if os.path.exists(part):
             os.remove(part)
-        raise
-    print(f"Saved: {path} ({os.path.getsize(path) / 1e6:.0f} MB)")
+        print(f"WARNING: Failed to download {os.path.basename(path)} ({exc}). Continuing with other models.")
+        return False
+    print(f"Saved: {os.path.basename(path)} ({os.path.getsize(path) / 1e9:.2f} GB)")
+    return True
 
-ensure_file(f"{BASE_DIR}/models/checkpoints/{CKPT_NAME}", CKPT_URL, CKPT_MIN_BYTES)
+downloaded_ckpts = []
+for enabled, name, url, min_bytes in MODEL_CATALOG:
+    if not enabled:
+        continue
+    if ensure_file(f"{BASE_DIR}/models/checkpoints/{name}", url, min_bytes):
+        downloaded_ckpts.append(name)
+
+if not downloaded_ckpts:
+    raise RuntimeError("No checkpoints are available. Free up disk space or pick a smaller model (e.g. SD 1.5).")
+
+if CKPT_NAME not in downloaded_ckpts:
+    CKPT_NAME = downloaded_ckpts[0]
+    print(f"Default checkpoint set to: {CKPT_NAME}")
+
 ensure_file(f"{BASE_DIR}/models/upscale_models/{UPSCALE_NAME}", UPSCALE_URL, UPSCALE_MIN_BYTES)
 
 os.makedirs("/content/ComfyUI/models", exist_ok=True)
@@ -203,8 +302,8 @@ for folder in ("checkpoints", "loras", "upscale_models"):
         os.remove(target)
     os.symlink(f"{BASE_DIR}/models/{folder}", target)
 
-print("Checkpoints:", os.listdir("/content/ComfyUI/models/checkpoints"))
-print("Upscalers:", os.listdir("/content/ComfyUI/models/upscale_models"))
+print("Ready checkpoints:", os.listdir("/content/ComfyUI/models/checkpoints"))
+print("Ready upscalers:", os.listdir("/content/ComfyUI/models/upscale_models"))
 """),
     code("""
 # 5. Start ComfyUI headless on localhost:8188 and wait for health check

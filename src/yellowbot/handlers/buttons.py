@@ -47,7 +47,10 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         elif key == "n":
             ctx.store.update_user_settings(uid, n=max(1, min(int(val), ctx.config.max_batch)))
         elif key == "steps":
-            ctx.store.update_user_settings(uid, steps=max(1, min(int(val), ctx.config.max_steps)))
+            if val == "auto":
+                ctx.store.update_user_settings(uid, steps=None)
+            else:
+                ctx.store.update_user_settings(uid, steps=max(1, min(int(val), ctx.config.max_steps)))
         elif key == "strength":
             ctx.store.update_user_settings(uid, strength=float(val))
         elif key == "reset":
@@ -74,13 +77,19 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             return
         shown = ckpts[:20]
         ctx.picker_checkpoints[uid] = shown
+        from ..comfy.model_profiles import format_model_label
         current = ctx.store.get_user_settings(uid).model or ctx.config.default_checkpoint
         rows = [
-            [InlineKeyboardButton(f"✓ {n}" if n == current else n, callback_data=f"model:{i}")]
+            [
+                InlineKeyboardButton(
+                    f"✓ {format_model_label(n)}" if n == current else format_model_label(n),
+                    callback_data=f"model:{i}",
+                )
+            ]
             for i, n in enumerate(shown)
         ]
         await query.message.reply_text(
-            f"Choose a default model (current: {current}):",
+            f"Choose a default model (current: {format_model_label(current)}):",
             reply_markup=InlineKeyboardMarkup(rows),
         )
         return
@@ -114,9 +123,28 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         except (ValueError, IndexError):
             await query.answer("Button expired. Run /model again.", show_alert=True)
             return
+        from ..comfy.model_profiles import format_model_label, get_model_profile
         ctx.store.update_user_settings(uid, model=chosen)
-        await query.answer(f"Model set: {chosen}")
-        await safe_edit_text(query, f"Default model set to: {chosen}")
+        prof = get_model_profile(
+            chosen,
+            fallback_resolution=ctx.config.base_resolution,
+            fallback_steps=ctx.config.default_steps,
+            fallback_cfg=ctx.config.default_cfg,
+        )
+        label = format_model_label(chosen)
+        await query.answer(f"Model set: {label}")
+        prefs = ctx.store.get_user_settings(uid)
+        override_note = (
+            f"\n(Note: your saved /settings steps={prefs.steps} will override the recommended {prof.default_steps} steps. Tap Auto in /settings to use each model's default.)"
+            if prefs.steps is not None and prefs.steps != prof.default_steps
+            else ""
+        )
+        await safe_edit_text(
+            query,
+            f"Default model set to: {label}\n"
+            f"Recommended profile: {prof.base_resolution}px · {prof.default_steps} steps · cfg={prof.default_cfg}"
+            + override_note,
+        )
         return
 
     if data.startswith("lora:"):

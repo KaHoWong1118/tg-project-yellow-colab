@@ -6,14 +6,17 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from ..comfy.client import ComfyUnreachableError
+from ..comfy.model_profiles import format_model_label
 from ..context import RULES_TEXT, BotContext, rules_keyboard
 from ..flags import ASPECT_RATIOS_1024
 
 HELP_TEXT = (
-    "Use /create <description> to generate an image, or send a photo with a caption for image-to-image.\n"
-    "Plain text messages without /create are ignored.\n\n"
-    "Example:\n"
-    "  /create a red fox in a snowy forest --ar 16:9\n\n"
+    "Use /create <description> to generate an image, /compare <description> to test all installed models with the same seed, "
+    "or send a photo with a caption for image-to-image.\n"
+    "Plain text messages without /create or /compare are ignored.\n\n"
+    "Examples:\n"
+    "  /create a red fox in a snowy forest --ar 16:9\n"
+    "  /compare a glass teapot on a wooden desk --ar 16:9\n\n"
     "Inline flags (override your /settings defaults):\n"
     "  --ar 1:1 | 4:3 | 3:4 | 16:9 | 9:16 | 3:2 | 2:3 | 21:9\n"
     "  --steps 1-60   --cfg 1-20   --seed <num>   --n 1-4\n"
@@ -21,9 +24,10 @@ HELP_TEXT = (
     "  --model <name>   --lora <name>:<weight>\n\n"
     "Commands:\n"
     "  /create <description> — generate an image\n"
+    "  /compare <description> — compare up to 4 installed models\n"
     "  /settings — view or change your defaults\n"
-    "  /model — pick a checkpoint from Drive\n"
-    "  /lora — pick or clear a LoRA from Drive\n"
+    "  /model — pick a checkpoint\n"
+    "  /lora — pick or clear a LoRA\n"
     "  /status — queue status and current mode\n"
     "  /cancel — cancel your pending jobs\n"
     "  /id — show your Telegram user ID\n"
@@ -71,10 +75,16 @@ def settings_text_and_keyboard(ctx: BotContext, user_id: int) -> tuple[str, Inli
     ]
     step_buttons = [
         InlineKeyboardButton(
-            f"✓ {st}" if st == steps else str(st),
-            callback_data=f"set:steps:{st}",
-        )
-        for st in (15, 20, 25, 35)
+            "✓ Auto" if s.steps is None else "Auto",
+            callback_data="set:steps:auto",
+        ),
+        *[
+            InlineKeyboardButton(
+                f"✓ {st}" if s.steps == st else str(st),
+                callback_data=f"set:steps:{st}",
+            )
+            for st in (15, 25, 35)
+        ],
     ]
     strength_buttons = [
         InlineKeyboardButton(
@@ -163,14 +173,14 @@ async def cmd_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     rows = [
         [
             InlineKeyboardButton(
-                f"✓ {name}" if name == current else name,
+                f"✓ {format_model_label(name)}" if name == current else format_model_label(name),
                 callback_data=f"model:{i}",
             )
         ]
         for i, name in enumerate(shown)
     ]
     await update.message.reply_text(
-        f"Available models (current: {current}):",
+        f"Available models (current: {format_model_label(current)}):",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 

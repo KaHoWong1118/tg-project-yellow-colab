@@ -46,7 +46,7 @@ from .handlers.commands import (
     cmd_start,
     cmd_status,
 )
-from .handlers.prompts import handle_photo_prompt, handle_text_prompt
+from .handlers.prompts import handle_compare_prompt, handle_photo_prompt, handle_text_prompt
 from .jobs import Job, JobQueue, ResultCache
 from .safety.face_check import FaceChecker
 from .safety.nsfw_check import NSFWChecker
@@ -145,12 +145,19 @@ async def send_results(bot, ctx: BotContext, job: Job, images: list[bytes], elap
         await bot.send_message(job.chat_id, note, reply_parameters=rp)
         return
 
-    caption_bits = [f"seed {job.seed}", f"{elapsed:.1f}s"]
+    from .comfy.model_profiles import format_model_label
+
+    caption_bits = [job.compare_label or format_model_label(job.checkpoint)]
+    caption_bits.extend([f"seed {job.seed}", f"{elapsed:.1f}s"])
+    if job.compare_label:
+        caption_bits.append(f"{job.width}x{job.height} s={job.steps} cfg={job.cfg}")
     if job.lora:
         caption_bits.append(f"lora:{job.lora}")
     if job.face_downgraded:
         caption_bits.append("SFW (face detected)")
     caption = " · ".join(caption_bits)
+    if len(caption) > 1024:
+        caption = caption[:1021] + "..."
 
     if job.kind == "upscale":
         await bot.send_document(
@@ -373,6 +380,7 @@ def build_application(
     app.add_handler(CommandHandler("stop", cmd_stop))
 
     app.add_handler(CommandHandler("create", handle_text_prompt))
+    app.add_handler(CommandHandler("compare", handle_compare_prompt))
     app.add_handler(CallbackQueryHandler(handle_callback))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo_prompt))
     return app
