@@ -28,14 +28,14 @@ flowchart LR
 
 ## Features
 
-- **Text → Image** (`/create <description>`), **Model Comparison** (`/compare <description>` — same prompt & seed across up to 4 installed models), and **Image → Image** (send a photo with a caption).
-- **Smart per-model profiles:** Automatically uses recommended resolution, steps, and CFG per checkpoint (e.g., 512px for SD 1.5, 4 steps / CFG 1.0 for SDXL Turbo, 1024px for SDXL).
+- **Text → Image** (`/create <description>`), **Model Comparison** (`/compare <description>` — same prompt & seed across up to 12 installed models), and **Image → Image** (send a photo with a caption).
+- **Smart per-model profiles:** Automatically uses recommended resolution, steps, and CFG per checkpoint (e.g., 512px for SD 1.5, 4 steps / CFG 1.0 for SDXL Turbo & Lightning, 6 steps / CFG 2.0 for DreamShaper XL, 1024px for SDXL).
 - **Batch generation** (`--n 1..4`) sent back as a Telegram album.
 - **Per-request flags** overriding saved **`/settings`** defaults.
 - **Inline result buttons:** `Regenerate` · `Variation` · `Upscale` (Real-ESRGAN x4, sent uncompressed as a file).
 - **Model & LoRA switching:** `/model` and `/lora` list everything downloaded or placed in your Drive folders.
 - **Admin controls:** `/allow`, `/revoke`, `/users`, `/mode adult|sfw`, `/stop`, plus online/offline/error alerts.
-- **Resilience:** Notebook startup checks (GPU, secrets, Telegram token check, disk free space before each model download, model completeness, ComfyUI health), cooldowns, per-user queue limits, `/cancel`, friendly OOM/timeout/mismatch errors, and rotating logs.
+- **Resilience:** Notebook startup checks (GPU/CPU auto-detect, secrets, Telegram token check, disk free space before each model download, model completeness, ComfyUI health), `/cancel`, friendly OOM/timeout/mismatch errors, unlimited queue by default (`MAX_QUEUE=0`, `MAX_PENDING_PER_USER=0`, `COOLDOWN_SECONDS=0`), and rotating logs.
 
 ## Supported Open-Source Models (Selectable in Colab Cell 2)
 
@@ -45,9 +45,14 @@ flowchart LR
 | `DOWNLOAD_SD15` | SD 1.5 (FP16) | ✅ | ~2.1 GB | 512px · 25 steps · CFG 7.5 |
 | `DOWNLOAD_REALVISXL` | RealVisXL V5 (FP16) | ✅ | ~6.9 GB | 1024px · 28 steps · CFG 5.5 |
 | `DOWNLOAD_JUGGERNAUT_XL` | Juggernaut XL v9 | ✅ | ~7.1 GB | 1024px · 28 steps · CFG 6.0 |
-| `DOWNLOAD_SDXL_TURBO` | SDXL Turbo (FP16) | ☐ | ~6.9 GB | 512px · 4 steps · CFG 1.0 |
-| `DOWNLOAD_ANIMAGINE_XL` | Animagine XL 3.1 | ☐ | ~6.9 GB | 1024px · 28 steps · CFG 7.0 |
-| `DOWNLOAD_PONY_XL` | Pony Diffusion V6 XL | ☐ | ~6.9 GB | 1024px · 28 steps · CFG 7.0 |
+| `DOWNLOAD_SDXL_TURBO` | SDXL Turbo (FP16) | ✅ | ~6.9 GB | 512px · 4 steps · CFG 1.0 |
+| `DOWNLOAD_ANIMAGINE_XL` | Animagine XL 3.1 | ✅ | ~6.9 GB | 1024px · 28 steps · CFG 7.0 |
+| `DOWNLOAD_PONY_XL` | Pony Diffusion V6 XL | ✅ | ~6.9 GB | 1024px · 28 steps · CFG 7.0 |
+| `DOWNLOAD_DREAMSHAPER_TURBO` | DreamShaper XL v2.1 Turbo | ✅ | ~6.9 GB | 1024px · 6 steps · CFG 2.0 |
+| `DOWNLOAD_DREAMSHAPER_LIGHTNING` | DreamShaper XL Lightning | ✅ | ~6.9 GB | 1024px · 6 steps · CFG 2.0 |
+| `DOWNLOAD_CYBERREALISTIC_XL` | CyberRealistic XL v5.8 | ✅ | ~6.9 GB | 1024px · 28 steps · CFG 5.5 |
+| `DOWNLOAD_ILLUSTRIOUS_XL` | Illustrious XL v0.1 | ✅ | ~6.9 GB | 1024px · 28 steps · CFG 6.5 |
+| `DOWNLOAD_SDXL_LIGHTNING` | SDXL Lightning 4-step | ✅ | ~6.9 GB | 1024px · 4 steps · CFG 1.0 |
 | `CUSTOM_CKPT_URL` | Any direct `.safetensors` | ☐ | varies | fallback defaults |
 
 ## Inline Flags

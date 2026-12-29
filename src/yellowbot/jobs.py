@@ -82,9 +82,9 @@ class JobQueue:
     def __init__(
         self,
         *,
-        max_size: int = 20,
-        max_pending_per_user: int = 2,
-        cooldown_seconds: float = 5.0,
+        max_size: int = 0,
+        max_pending_per_user: int = 0,
+        cooldown_seconds: float = 0.0,
     ) -> None:
         self.max_size = max_size
         self.max_pending_per_user = max_pending_per_user
@@ -107,7 +107,7 @@ class JobQueue:
             if last is not None and now - last < self.cooldown_seconds:
                 raise CooldownError(self.cooldown_seconds - (now - last))
 
-        if not bypass_user_limit:
+        if not bypass_user_limit and self.max_pending_per_user > 0:
             user_pending = sum(
                 1 for j in self._pending if j.user_id == job.user_id and not j.cancelled
             )
@@ -117,7 +117,7 @@ class JobQueue:
                     "Wait for one to finish or use /cancel."
                 )
 
-        if self.pending_count >= self.max_size:
+        if self.max_size > 0 and self.pending_count >= self.max_size:
             raise QueueFullError("The queue is full. Please try again in a moment.")
 
         self._pending.append(job)

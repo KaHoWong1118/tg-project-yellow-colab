@@ -115,13 +115,18 @@ LOCAL_BASE = "/content/tg-project-yellow"
 DRIVE_BASE = "/content/drive/MyDrive/tg-project-yellow"
 
 # Choose which open-source text-to-image models to download for comparison (all fit T4 16 GB):
-DOWNLOAD_SDXL_BASE = True       #@param {type:"boolean"}
-DOWNLOAD_SD15 = True            #@param {type:"boolean"}
-DOWNLOAD_REALVISXL = True       #@param {type:"boolean"}
-DOWNLOAD_JUGGERNAUT_XL = True   #@param {type:"boolean"}
-DOWNLOAD_SDXL_TURBO = False     #@param {type:"boolean"}
-DOWNLOAD_ANIMAGINE_XL = False   #@param {type:"boolean"}
-DOWNLOAD_PONY_XL = False        #@param {type:"boolean"}
+DOWNLOAD_SDXL_BASE = True            #@param {type:"boolean"}
+DOWNLOAD_SD15 = True                 #@param {type:"boolean"}
+DOWNLOAD_REALVISXL = True            #@param {type:"boolean"}
+DOWNLOAD_JUGGERNAUT_XL = True        #@param {type:"boolean"}
+DOWNLOAD_SDXL_TURBO = True           #@param {type:"boolean"}
+DOWNLOAD_ANIMAGINE_XL = True         #@param {type:"boolean"}
+DOWNLOAD_PONY_XL = True              #@param {type:"boolean"}
+DOWNLOAD_DREAMSHAPER_TURBO = True    #@param {type:"boolean"}
+DOWNLOAD_DREAMSHAPER_LIGHTNING = True #@param {type:"boolean"}
+DOWNLOAD_CYBERREALISTIC_XL = True    #@param {type:"boolean"}
+DOWNLOAD_ILLUSTRIOUS_XL = True       #@param {type:"boolean"}
+DOWNLOAD_SDXL_LIGHTNING = True       #@param {type:"boolean"}
 
 # Optional: add any custom direct .safetensors download URL below
 CUSTOM_CKPT_NAME = ""           #@param {type:"string"}
@@ -168,6 +173,36 @@ MODEL_CATALOG = [
         DOWNLOAD_PONY_XL,
         "ponyDiffusionV6XL_v6StartWithThisOne.safetensors",
         "https://huggingface.co/LyliaEngine/Pony_Diffusion_V6_XL/resolve/main/ponyDiffusionV6XL_v6StartWithThisOne.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_DREAMSHAPER_TURBO,
+        "DreamShaperXL_Turbo_v2_1.safetensors",
+        "https://huggingface.co/Lykon/dreamshaper-xl-v2-turbo/resolve/main/DreamShaperXL_Turbo_v2_1.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_DREAMSHAPER_LIGHTNING,
+        "DreamShaperXL_Lightning.safetensors",
+        "https://huggingface.co/Lykon/dreamshaper-xl-lightning/resolve/main/DreamShaperXL_Lightning.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_CYBERREALISTIC_XL,
+        "CyberRealisticXLPlay_V5.8.safetensors",
+        "https://huggingface.co/cyberdelia/CyberRealisticXL/resolve/main/CyberRealisticXLPlay_V5.8.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_ILLUSTRIOUS_XL,
+        "Illustrious-XL-v0.1.safetensors",
+        "https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0/resolve/main/Illustrious-XL-v0.1.safetensors",
+        6_800_000_000,
+    ),
+    (
+        DOWNLOAD_SDXL_LIGHTNING,
+        "sdxl_lightning_4step.safetensors",
+        "https://huggingface.co/ByteDance/SDXL-Lightning/resolve/main/sdxl_lightning_4step.safetensors",
         6_800_000_000,
     ),
 ]
@@ -491,6 +526,9 @@ env["UPSCALE_MODEL"] = upscale_name
 env["DEFAULT_MODE"] = default_mode
 env["BASE_RESOLUTION"] = "512" if use_cpu else "1024"
 env["JOB_TIMEOUT"] = "1800" if use_cpu else "900"
+env["MAX_PENDING_PER_USER"] = "0"
+env["MAX_QUEUE"] = "0"
+env["COOLDOWN_SECONDS"] = "0"
 env["PYTHONUNBUFFERED"] = "1"
 
 mode_tag = "CPU" if use_cpu else "GPU"

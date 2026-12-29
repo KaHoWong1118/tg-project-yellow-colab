@@ -76,9 +76,9 @@ class Config:
     max_steps: int = 60
     max_batch: int = 4
     max_prompt_len: int = 1000
-    max_pending_per_user: int = 2
-    max_queue: int = 20
-    cooldown_seconds: float = 5.0
+    max_pending_per_user: int = 0  # 0 = unlimited
+    max_queue: int = 0  # 0 = unlimited
+    cooldown_seconds: float = 0.0
     job_timeout: float = 900.0
     nsfw_threshold: float = 0.5
     nsfw_model: str = "Falconsai/nsfw_image_detection"
@@ -132,9 +132,9 @@ class Config:
             max_steps=max_steps,
             max_batch=_int(env, "MAX_BATCH", 4, 1, 8),
             max_prompt_len=_int(env, "MAX_PROMPT_LEN", 1000, 10, 4000),
-            max_pending_per_user=_int(env, "MAX_PENDING_PER_USER", 2, 1, 20),
-            max_queue=_int(env, "MAX_QUEUE", 20, 1, 200),
-            cooldown_seconds=_float(env, "COOLDOWN_SECONDS", 5.0, 0.0, 3600.0),
+            max_pending_per_user=_int(env, "MAX_PENDING_PER_USER", 0, 0, 10000),
+            max_queue=_int(env, "MAX_QUEUE", 0, 0, 100000),
+            cooldown_seconds=_float(env, "COOLDOWN_SECONDS", 0.0, 0.0, 3600.0),
             job_timeout=_float(env, "JOB_TIMEOUT", 900.0, 10.0, 7200.0),
             nsfw_threshold=_float(env, "NSFW_THRESHOLD", 0.5, 0.01, 0.99),
             nsfw_model=env.get("NSFW_MODEL") or cls.nsfw_model,

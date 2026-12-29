@@ -25,6 +25,61 @@ class ModelProfile:
 # More specific patterns must come before generic ones.
 _PROFILES: list[tuple[str, ModelProfile]] = [
     (
+        "dreamshaperxl_lightning",
+        ModelProfile(
+            label="DreamShaper XL Lightning",
+            architecture="SDXL-Lightning",
+            base_resolution=1024,
+            default_steps=6,
+            default_cfg=2.0,
+            notes="Fast distilled DreamShaper XL Lightning model.",
+        ),
+    ),
+    (
+        "dreamshaperxl_turbo",
+        ModelProfile(
+            label="DreamShaper XL Turbo",
+            architecture="SDXL-Turbo",
+            base_resolution=1024,
+            default_steps=6,
+            default_cfg=2.0,
+            notes="Versatile fast DreamShaper XL v2.1 Turbo model.",
+        ),
+    ),
+    (
+        "sdxl_lightning",
+        ModelProfile(
+            label="SDXL Lightning 4-step",
+            architecture="SDXL-Lightning",
+            base_resolution=1024,
+            default_steps=4,
+            default_cfg=1.0,
+            notes="ByteDance 4-step distilled SDXL model; keep CFG near 1.0.",
+        ),
+    ),
+    (
+        "cyberrealisticxl",
+        ModelProfile(
+            label="CyberRealistic XL v5.8",
+            architecture="SDXL",
+            base_resolution=1024,
+            default_steps=28,
+            default_cfg=5.5,
+            notes="Photorealistic SDXL fine-tune.",
+        ),
+    ),
+    (
+        "illustrious-xl",
+        ModelProfile(
+            label="Illustrious XL v0.1",
+            architecture="SDXL",
+            base_resolution=1024,
+            default_steps=28,
+            default_cfg=6.5,
+            notes="Popular illustration/anime SDXL fine-tune.",
+        ),
+    ),
+    (
         "sd_xl_turbo",
         ModelProfile(
             label="SDXL Turbo",

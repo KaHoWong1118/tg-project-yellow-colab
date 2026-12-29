@@ -93,7 +93,7 @@ async def test_compare_queues_same_seed_across_models_and_labels_caption(tmp_pat
         "v1-5-pruned-emaonly-fp16.safetensors",
         "RealVisXL_V5.0_fp16.safetensors",
         "Juggernaut-XL_v9_RunDiffusionPhoto_v2.safetensors",
-        "animagine-xl-3.1.safetensors",  # 5th model should be capped at 4
+        "animagine-xl-3.1.safetensors",
     ]
     ctx = _make_ctx(tmp_path, ckpts)
     # Put the 5th model as user's active model to confirm it is always included first!
@@ -105,17 +105,16 @@ async def test_compare_queues_same_seed_across_models_and_labels_caption(tmp_pat
     assert "Usage: /compare" in u_empty.message.reply_text.call_args.args[0]
     assert ctx.queue.pending_count == 0
 
-    # /compare queues 4 jobs with identical seed, active model first, notes skipped LoRA & 5th model
+    # /compare queues all 5 models with identical seed, active model first, notes skipped LoRA
     u = _msg("/compare a glass teapot --ar 1:1 --n 2")
     await prompts.handle_compare_prompt(u, _tg(ctx))
     reply = u.message.reply_text.call_args.args[0]
-    assert ctx.queue.pending_count == 4
+    assert ctx.queue.pending_count == 5
     assert "LoRA skipped" in reply
     assert "--n ignored" in reply
-    assert "1 extra model(s) skipped" in reply
 
     jobs = []
-    for _ in range(4):
+    for _ in range(5):
         j = await ctx.queue.next_job()
         jobs.append(j)
         ctx.queue.mark_done()
@@ -156,3 +155,24 @@ async def test_settings_auto_steps_clears_override(tmp_path):
     )
     await buttons.handle_callback(cb, _tg(ctx))
     assert ctx.store.get_user_settings(1).steps is None
+
+
+def test_new_profiles_and_unlimited_queue():
+    from yellowbot.jobs import Job
+
+    assert get_model_profile("DreamShaperXL_Turbo_v2_1.safetensors").default_steps == 6
+    assert get_model_profile("DreamShaperXL_Lightning.safetensors").default_cfg == 2.0
+    assert get_model_profile("sdxl_lightning_4step.safetensors").default_steps == 4
+    assert get_model_profile("CyberRealisticXLPlay_V5.8.safetensors").default_cfg == 5.5
+    assert get_model_profile("Illustrious-XL-v0.1.safetensors").default_steps == 28
+
+    q = JobQueue()
+    for i in range(25):
+        q.submit(
+            Job(
+                chat_id=1, reply_to=i, user_id=1, kind="txt2img", prompt="cat", negative="",
+                width=512, height=512, steps=5, cfg=7.0, seed=i, batch_size=1,
+                checkpoint="m.safetensors", effective_mode="adult",
+            )
+        )
+    assert q.pending_count == 25

@@ -19,7 +19,7 @@ from ..safety.prompt_filter import build_negative_prompt, check_prompt
 
 log = logging.getLogger("yellowbot.handlers.prompts")
 
-MAX_COMPARE_MODELS = 4
+MAX_COMPARE_MODELS = 12
 
 
 def _get_ctx(context: ContextTypes.DEFAULT_TYPE) -> BotContext:
