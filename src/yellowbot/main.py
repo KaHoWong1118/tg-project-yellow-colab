@@ -362,6 +362,14 @@ def build_application(
     app = (
         Application.builder()
         .token(config.token)
+        .connect_timeout(30.0)
+        .read_timeout(60.0)
+        .write_timeout(60.0)
+        .pool_timeout(30.0)
+        .get_updates_connect_timeout(30.0)
+        .get_updates_read_timeout(60.0)
+        .get_updates_write_timeout(60.0)
+        .get_updates_pool_timeout(30.0)
         .post_init(post_init)
         .post_stop(post_stop)
         .post_shutdown(post_shutdown)
@@ -399,7 +407,10 @@ def main() -> None:
         raise SystemExit(2) from exc
     setup_logging(config.log_dir)
     app = build_application(config)
-    app.run_polling(allowed_updates=["message", "callback_query"])
+    app.run_polling(
+        allowed_updates=["message", "callback_query"],
+        bootstrap_retries=5,
+    )
 
 
 if __name__ == "__main__":
